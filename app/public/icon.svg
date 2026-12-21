@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="水法通">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0E5A8A" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="drop" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CBE8FA" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <path d="M256 78 C256 78 134 218 134 306 C134 374 189 428 256 428 C323 428 378 374 378 306 C378 218 256 78 256 78 Z" fill="url(#drop)" />
+  <!-- Minimalist law book / wave accent inside drop -->
+  <path d="M196 292 Q226 270 256 292 Q286 270 316 292 L316 350 Q286 330 256 350 Q226 330 196 350 Z" fill="#0E5A8A" />
+  <line x1="256" y1="292" x2="256" y2="350" stroke="#CBE8FA" stroke-width="8" stroke-linecap="round" />
+  <line x1="214" y1="312" x2="242" y2="306" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+  <line x1="270" y1="306" x2="298" y2="312" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+  <line x1="214" y1="330" x2="242" y2="324" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+  <line x1="270" y1="324" x2="298" y2="330" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" />
+  <circle cx="256" cy="240" r="14" fill="#0284C7" />
+</svg>

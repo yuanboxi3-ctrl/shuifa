@@ -1,0 +1,163 @@
+import type { CategoryId, CategoryScore, MockExamConfig, Question, QuestionType } from '../types';
+
+const ALL_CATS: CategoryId[] = [
+  'water_core',
+  'water_rules',
+  'admin_general',
+  'party_rules',
+  'major_codes',
+];
+
+export function shuffle<T>(arr: T[], rng: () => number = Math.random): T[] {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function isAnswerCorrect(question: Question, selected: string[] | undefined): boolean {
+  if (!selected || selected.length === 0) return false;
+  const a = [...new Set(question.answer)].sort().join(',');
+  const b = [...new Set(selected)].sort().join(',');
+  return a === b;
+}
+
+export function getQuestionPoints(type: QuestionType): number {
+  if (type === 'multiple') return 3;
+  if (type === 'single') return 2;
+  return 1;
+}
+
+/** Allocate integer counts summing to total proportionally to weights. */
+export function allocateByWeights(
+  total: number,
+  weights: Record<CategoryId, number>,
+): Record<CategoryId, number> {
+  const sumW = ALL_CATS.reduce((s, c) => s + Math.max(0, weights[c] ?? 0), 0);
+  const out: Record<CategoryId, number> = {
+    water_core: 0,
+    water_rules: 0,
+    admin_general: 0,
+    party_rules: 0,
+    major_codes: 0,
+  };
+  if (total <= 0) return out;
+  if (sumW <= 0) {
+    out.water_core = total;
+    return out;
+  }
+
+  const remainders: Array<{ cat: CategoryId; rem: number }> = [];
+  let assigned = 0;
+  for (const cat of ALL_CATS) {
+    const exact = (total * Math.max(0, weights[cat] ?? 0)) / sumW;
+    const floorVal = Math.floor(exact);
+    out[cat] = floorVal;
+    assigned += floorVal;
+    remainders.push({ cat, rem: exact - floorVal });
+  }
+  remainders.sort((a, b) => b.rem - a.rem);
+  let i = 0;
+  while (assigned < total) {
+    out[remainders[i % remainders.length].cat] += 1;
+    assigned += 1;
+    i += 1;
+  }
+  return out;
+}
+
+function pickWeightedByType(
+  pool: Question[],
+  type: QuestionType,
+  target: number,
+  weights: Record<CategoryId, number>,
+  rng: () => number,
+): Question[] {
+  if (target <= 0) return [];
+  const typed = shuffle(pool.filter((q) => q.type === type), rng);
+  const quotas = allocateByWeights(target, weights);
+  const picked: Question[] = [];
+  const usedIds = new Set<string>();
+
+  for (const cat of ALL_CATS) {
+    const need = quotas[cat];
+    if (need <= 0) continue;
+    const matches = typed.filter((q) => q.category === cat && !usedIds.has(q.id));
+    for (const q of matches.slice(0, need)) {
+      picked.push(q);
+      usedIds.add(q.id);
+    }
+  }
+
+  // Fill any shortfall from remaining pool of same type
+  if (picked.length < target) {
+    for (const q of typed) {
+      if (usedIds.has(q.id)) continue;
+      picked.push(q);
+      usedIds.add(q.id);
+      if (picked.length >= target) break;
+    }
+  }
+  return shuffle(picked, rng);
+}
+
+/** Generate a weighted mock exam ordered: single -> multiple -> judge. */
+export function generateMockExam(
+  pool: Question[],
+  config: MockExamConfig,
+  rng: () => number = Math.random,
+): Question[] {
+  const singles = pickWeightedByType(pool, 'single', config.singleCount, config.weights, rng);
+  const multiples = pickWeightedByType(pool, 'multiple', config.multipleCount, config.weights, rng);
+  const judges = pickWeightedByType(pool, 'judge', config.judgeCount, config.weights, rng);
+  return [...singles, ...multiples, ...judges];
+}
+
+export interface GradeResult {
+  score: number;
+  totalScore: number;
+  correctCount: number;
+  totalCount: number;
+  categoryScores: CategoryScore[];
+}
+
+export function gradeExam(
+  questions: Question[],
+  userAnswers: Record<string, string[]>,
+): GradeResult {
+  let score = 0;
+  let totalScore = 0;
+  let correctCount = 0;
+  const catMap = new Map<string, { correct: number; total: number }>();
+
+  for (const q of questions) {
+    const pts = getQuestionPoints(q.type);
+    totalScore += pts;
+    const ok = isAnswerCorrect(q, userAnswers[q.id]);
+    if (ok) {
+      score += pts;
+      correctCount += 1;
+    }
+    const prev = catMap.get(q.category) ?? { correct: 0, total: 0 };
+    catMap.set(q.category, {
+      correct: prev.correct + (ok ? 1 : 0),
+      total: prev.total + 1,
+    });
+  }
+
+  const categoryScores: CategoryScore[] = Array.from(catMap.entries()).map(([category, v]) => ({
+    category,
+    correct: v.correct,
+    total: v.total,
+  }));
+
+  return {
+    score,
+    totalScore,
+    correctCount,
+    totalCount: questions.length,
+    categoryScores,
+  };
+}

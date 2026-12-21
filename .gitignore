@@ -1,0 +1,24 @@
+# Node & build artifacts
+app/node_modules/
+app/dist/
+*.log
+
+# Android Gradle build artifacts
+app/android/.gradle/
+app/android/build/
+app/android/app/build/
+app/android/app/src/main/assets/public/
+app/android/local.properties
+app/android/captures/
+app/android/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS / Editor / local notes
+.DS_Store
+Thumbs.db
+.workbuddy/
+__pycache__/
+*.pyc

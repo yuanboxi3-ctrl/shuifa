@@ -1,0 +1,84 @@
+@import "tailwindcss";
+@import "./styles/themes.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+}
+
+.card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.reader-text {
+  font-size: var(--reader-font-size);
+  line-height: var(--reader-line-height);
+  letter-spacing: 0.01em;
+}
+
+.hl-deadline {
+  background-color: var(--hl-deadline-bg);
+  color: var(--hl-deadline-text);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 600;
+}
+
+.hl-modality {
+  background-color: var(--hl-modality-bg);
+  color: var(--hl-modality-text);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 600;
+}
+
+.hl-authority {
+  background-color: var(--hl-authority-bg);
+  color: var(--hl-authority-text);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 500;
+}
+
+@keyframes flashHighlight {
+  0% { background-color: var(--primary-light); box-shadow: 0 0 0 2px var(--primary); }
+  70% { background-color: var(--primary-light); box-shadow: 0 0 0 2px var(--primary); }
+  100% { background-color: var(--surface); box-shadow: none; }
+}
+
+.article-flash {
+  animation: flashHighlight 2.2s ease-out;
+}
+
+/* Hide scrollbars on horizontal filter chip bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

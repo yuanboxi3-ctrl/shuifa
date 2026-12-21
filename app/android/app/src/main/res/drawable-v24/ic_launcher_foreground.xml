@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner water droplet -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,23 C54,23 32,48 32,64 C32,76.15 41.85,86 54,86 C66.15,86 76,76.15 76,64 C76,48 54,23 54,23 Z" />
+    <!-- Open law book inside droplet -->
+    <path
+        android:fillColor="#0E5A8A"
+        android:pathData="M41,58 Q47.5,54 54,58 Q60.5,54 67,58 L67,71 Q60.5,67 54,71 Q47.5,67 41,71 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CBE8FA"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M54,58 L54,71" />
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M54,48 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>
