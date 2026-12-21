@@ -119,8 +119,8 @@ describe('Quiz engine', () => {
     const graded = gradeExam(pool, {
       s1: ['A'], // +2
       s2: ['A'], // 0
-      m1: ['A', 'C'], // +3
-      j1: ['A'], // +1
+      m1: ['A', 'C'], // +2
+      j1: ['A'], // +2
     });
     expect(graded.score).toBe(6);
     expect(graded.totalScore).toBe(8);

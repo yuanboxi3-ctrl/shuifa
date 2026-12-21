@@ -31,10 +31,8 @@ export function isAnswerCorrect(question: Question, selected: string[] | undefin
   return a === b;
 }
 
-export function getQuestionPoints(type: QuestionType): number {
-  if (type === 'multiple') return 3;
-  if (type === 'single') return 2;
-  return 1;
+export function getQuestionPoints(_type: QuestionType): number {
+  return 2;
 }
 
 /** Allocate integer counts summing to total proportionally to weights. */

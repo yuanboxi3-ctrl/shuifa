@@ -321,8 +321,9 @@ export const QuizSessionPage: React.FC<Props> = ({
               style={{ color: pct >= 60 ? 'var(--success)' : 'var(--danger)' }}
             >
               {examResult.score}
-              <span className="text-lg font-bold" style={{ color: 'var(--text-muted)' }}>
-                {' '}/ {examResult.totalScore}
+              <span className="text-xl font-bold ml-1">分</span>
+              <span className="block mt-1 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                满分 {examResult.totalScore} 分 · 计分规则：每题 2 分（多选错选/少选不得分）
               </span>
             </div>
             <div className="flex justify-center gap-4 pt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -669,7 +670,7 @@ export const QuizSessionPage: React.FC<Props> = ({
               className="flex-1 rounded-xl py-2.5 text-sm font-bold"
               style={{ backgroundColor: 'var(--accent)', color: '#FFFFFF' }}
             >
-              交卷 ({answeredCount}/{questions.length})
+              交卷（已答 {answeredCount}/{questions.length} 题）
             </button>
           ) : examResult ? (
             <button

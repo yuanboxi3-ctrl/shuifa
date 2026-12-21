@@ -10,6 +10,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Trophy,
 } from 'lucide-react';
 import type {
@@ -22,7 +23,7 @@ import type {
   Question,
   WrongQuestionRecord,
 } from '../types';
-import { resetAnsweredRecords } from '../db/database';
+import { db, resetAnsweredRecords } from '../db/database';
 import {
   computePoolStats,
   generateMockExam,
@@ -142,6 +143,15 @@ export const QuizHubPage: React.FC<Props> = ({
     onToast(`已重置「${label}」刷题记录`);
   };
 
+  const handleDeleteExam = async (rec: ExamHistoryRecord, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!rec.id) return;
+    if (!window.confirm(`确定删除这条模拟考记录（${rec.title}）吗？`)) return;
+    await db.examHistory.delete(rec.id);
+    await onDataChanged();
+    onToast('已删除该条模拟考记录');
+  };
+
   const startWrongBook = () => {
     if (wrongQuestions.length === 0) {
       onToast('太棒了！当前错题本为空');
@@ -223,7 +233,7 @@ export const QuizHubPage: React.FC<Props> = ({
                   全真模拟竞赛
                 </h2>
                 <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  {draftCfg.durationMin} 分钟 · {totalMockCount} 题（单{draftCfg.singleCount}/多{draftCfg.multipleCount}/判{draftCfg.judgeCount}）
+                  {draftCfg.durationMin} 分钟 · {totalMockCount} 题 · 满分 {totalMockCount * 2} 分
                 </p>
               </div>
             </div>
@@ -493,7 +503,7 @@ export const QuizHubPage: React.FC<Props> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 {!showExamHistory && (
                   <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                    上次 {examHistory[0].score}/{examHistory[0].totalScore}
+                    上次 {examHistory[0].score}分 · 对{examHistory[0].correctCount}/{examHistory[0].totalCount}题
                   </span>
                 )}
                 {showExamHistory ? (
@@ -513,21 +523,34 @@ export const QuizHubPage: React.FC<Props> = ({
                       key={rec.id}
                       type="button"
                       onClick={() => onReviewExam(rec)}
-                      className="flex w-full items-center justify-between py-3 text-left"
+                      className="flex w-full items-center justify-between gap-2 py-3 text-left"
                       style={{ borderColor: 'var(--border)' }}
                     >
-                      <div>
-                        <div className="text-sm font-bold" style={{ color: 'var(--text)' }}>{rec.title}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold" style={{ color: 'var(--text)' }}>{rec.title}</div>
                         <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                          {d.toLocaleDateString('zh-CN')} · 答对 {rec.correctCount}/{rec.totalCount} · 用时 {Math.max(1, Math.round(rec.usedSec / 60))} 分钟
+                          {d.toLocaleDateString('zh-CN')} · 答对 {rec.correctCount}/{rec.totalCount} 题 · 用时 {Math.max(1, Math.round(rec.usedSec / 60))} 分钟
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <span
-                          className="text-base font-extrabold"
+                          className="text-sm font-extrabold"
                           style={{ color: pct >= 60 ? 'var(--success)' : 'var(--danger)' }}
                         >
-                          {rec.score}/{rec.totalScore}
+                          {rec.score}分
+                          <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                            /{rec.totalScore}分
+                          </span>
+                        </span>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => handleDeleteExam(rec, e)}
+                          className="rounded-lg p-1"
+                          style={{ color: 'var(--text-muted)' }}
+                          aria-label="删除记录"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </span>
                         <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
                       </div>
