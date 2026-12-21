@@ -407,35 +407,67 @@ def make_stable_id(prefix: str, *parts: str) -> str:
     return f"{prefix}_{h}"
 
 
-def truncate_sentence_around(text: str, start: int, end: int, max_len: int = 160) -> Tuple[str, int, int]:
-    """Extract a clean single-sentence or bounded snippet containing [start, end)."""
+RE_DANGLING_REF = re.compile(
+    r"(前款|前两款|前几款|前项|前两项|前条|本款|本条第[一二三四五六七八九十]+款|第[一二三四五六七八九十]+款|"
+    r"本(?:法|条例|办法|规定)第[一二三四五六七八九十百千]+条|"
+    r"上述(?:规定|行为|情形|措施|人员|单位|事项|情况|条款|职责|要求)?|"
+    r"依照前|违反前|根据前|有前款|本条前)"
+)
+RE_ORPHAN_START = re.compile(
+    r"^(?:……|拒不改正|逾期不改正|逾期未|情节严重|情节特别严重|情节较轻|未改正|经责令|经警告|"
+    r"造成严重后果|造成损失|构成犯罪|尚不构成犯罪|但是|但|同时|此外|另外|或者|并且|其中|"
+    r"因此|据此|该|其|有下列|下列|除下列|本条|前款|前项|前条|本款|违反前|依照前|根据前)"
+)
+RE_UNRESOLVED_LIST = re.compile(
+    r"(有下列|下列行为|下列情形|下列事项|下列措施|下列之一|下列职责|下列条件|下列规定|（一）|\(一\))"
+)
+
+
+def is_self_contained(text: str, allow_list: bool = False) -> bool:
+    """Return True only if a clause/lead can be understood standalone without missing context."""
+    s = text.strip()
+    if not s:
+        return False
+    if "……" in s:
+        return False
+    if RE_DANGLING_REF.search(s):
+        return False
+    if not allow_list:
+        if RE_ORPHAN_START.match(s):
+            return False
+        if RE_UNRESOLVED_LIST.search(s):
+            return False
+        if s.endswith(("：", ":", "：。", ":。")):
+            return False
+    return True
+
+
+def extract_complete_sentence_around(
+    text: str,
+    start: int,
+    end: int,
+    max_len: int = 200,
+) -> Optional[Tuple[str, int, int]]:
+    """Extract a COMPLETE sentence bounded strictly by full-stop '。' (never ';' or '……').
+
+    Keeping semicolons intact ensures clauses like '未……责令改正；拒不改正的，处……罚款'
+    retain the violation subject before the semicolon. Returns None if too long.
+    """
     flat = text.replace("\n", " ")
-    # Expand to sentence boundaries 。；
-    left = max(flat.rfind("。", 0, start), flat.rfind("；", 0, start))
+    left = flat.rfind("。", 0, start)
     left = 0 if left == -1 else left + 1
     right_dot = flat.find("。", end)
-    right_semi = flat.find("；", end)
-    cands = [x for x in (right_dot, right_semi) if x != -1]
-    right = (min(cands) + 1) if cands else len(flat)
-    if right - left > max_len:
-        # Trim symmetrically around match
-        pad = max(20, (max_len - (end - start)) // 2)
-        new_left = max(left, start - pad)
-        new_right = min(right, end + pad)
-        snippet = flat[new_left:new_right].strip()
-        adj_start = start - new_left
-        adj_end = end - new_left
-        if new_left > left:
-            snippet = "……" + snippet
-            adj_start += 2
-            adj_end += 2
-        if new_right < right:
-            snippet = snippet + "……"
-        return snippet, adj_start, adj_end
+    right = (right_dot + 1) if right_dot != -1 else len(flat)
     raw = flat[left:right]
     leading_ws = len(raw) - len(raw.lstrip())
     snippet = raw.strip()
-    return snippet, start - left - leading_ws, end - left - leading_ws
+    if len(snippet) > max_len:
+        return None
+    adj_start = start - left - leading_ws
+    adj_end = end - left - leading_ws
+    if adj_start < 0 or adj_end > len(snippet):
+        return None
+    return snippet, adj_start, adj_end
 
 
 def extract_cloze_spans(text: str) -> List[dict]:
@@ -503,21 +535,25 @@ def build_flashcards(laws: List[dict], rng: random.Random) -> List[dict]:
             text = art["text"].replace("\n", " ").strip()
             if len(text) < 16:
                 continue
-            # Prefer sentences with fine/deadline/authority first
-            first_match = (
-                RE_FINE_RANGE.search(text)
-                or RE_FINE_MULT.search(text)
-                or RE_DEADLINE.search(text)
-                or RE_AUTHORITY.search(text)
-                or RE_PCT_RANGE.search(text)
-                or RE_MODALITY_PHRASE.search(text)
-            )
-            if not first_match:
+            # Scan candidate matches in priority order and pick the first self-contained full sentence
+            picked_snippet = None
+            for pat in (RE_FINE_RANGE, RE_FINE_MULT, RE_DEADLINE, RE_AUTHORITY, RE_PCT_RANGE, RE_MODALITY_PHRASE):
+                for m in pat.finditer(text):
+                    if re.match(r"^\d{4}年", m.group(0)):
+                        continue
+                    ext = extract_complete_sentence_around(text, m.start(), m.end(), max_len=200)
+                    if not ext:
+                        continue
+                    cand_snip, _, _ = ext
+                    if not is_self_contained(cand_snip, allow_list=False):
+                        continue
+                    picked_snippet = cand_snip
+                    break
+                if picked_snippet:
+                    break
+            if not picked_snippet:
                 continue
-            # Skip date-only matches like "2020年"
-            if re.match(r"^\d{4}年", first_match.group(0)):
-                continue
-            snippet, _, _ = truncate_sentence_around(text, first_match.start(), first_match.end(), max_len=150)
+            snippet = picked_snippet
             spans = extract_cloze_spans(snippet)
             if not spans:
                 continue
@@ -596,7 +632,7 @@ def build_questions(laws: List[dict], rng: random.Random) -> List[dict]:
         arts = list(law["articles"])
         rng.shuffle(arts)
 
-        # 1) Single-choice cloze questions
+        # 1) Single-choice cloze questions (strictly self-contained full sentences)
         for art in arts:
             if len(single_q) >= target_single:
                 break
@@ -604,38 +640,39 @@ def build_questions(laws: List[dict], rng: random.Random) -> List[dict]:
             if len(flat) < 20:
                 continue
 
-            q_kind = None
-            target_val = None
-            match_span = None
-            pool = None
+            match_specs = [
+                ("fine", RE_FINE_RANGE, FINE_RANGE_POOL, lambda v: len(v) <= 18),
+                ("deadline", RE_DEADLINE, DEADLINE_POOL, lambda v: not re.search(r"\d{4}年", v) and v not in ("一个月", "一年", "一月")),
+                ("mult", RE_FINE_MULT, MULT_POOL, lambda v: len(v) <= 14),
+                ("pct", RE_PCT_RANGE, PCT_POOL, lambda v: 4 <= len(v) <= 18),
+                ("authority", RE_AUTHORITY, AUTHORITY_POOL, lambda _v: True),
+            ]
 
-            m_fine = RE_FINE_RANGE.search(flat)
-            m_mult = RE_FINE_MULT.search(flat)
-            m_pct = RE_PCT_RANGE.search(flat)
-            m_dl = RE_DEADLINE.search(flat)
-            m_auth = RE_AUTHORITY.search(flat)
+            chosen = None
+            for q_kind, pat, pool, pred in match_specs:
+                for m in pat.finditer(flat):
+                    val = m.group(1)
+                    if not pred(val):
+                        continue
+                    ext = extract_complete_sentence_around(flat, m.start(1), m.end(1), max_len=200)
+                    if not ext:
+                        continue
+                    snippet, s, e = ext
+                    if not is_self_contained(snippet, allow_list=False):
+                        continue
+                    chosen = (q_kind, val, pool, snippet, s, e)
+                    break
+                if chosen:
+                    break
 
-            if m_fine and len(m_fine.group(1)) <= 18:
-                q_kind, target_val, match_span, pool = "fine", m_fine.group(1), m_fine.span(1), FINE_RANGE_POOL
-            elif m_dl and not re.search(r"\d{4}年", m_dl.group(1)) and m_dl.group(1) not in ("一个月", "一年", "一月"):
-                q_kind, target_val, match_span, pool = "deadline", m_dl.group(1), m_dl.span(1), DEADLINE_POOL
-            elif m_mult and len(m_mult.group(1)) <= 14:
-                q_kind, target_val, match_span, pool = "mult", m_mult.group(1), m_mult.span(1), MULT_POOL
-            elif m_pct and len(m_pct.group(1)) >= 4 and len(m_pct.group(1)) <= 18:
-                q_kind, target_val, match_span, pool = "pct", m_pct.group(1), m_pct.span(1), PCT_POOL
-            elif m_auth:
-                q_kind, target_val, match_span, pool = "authority", m_auth.group(1), m_auth.span(1), AUTHORITY_POOL
-
-            if not target_val or not pool or not match_span:
+            if not chosen:
                 continue
 
+            _, target_val, pool, snippet, s, e = chosen
             distractors = pick_distractors(target_val, pool, rng, 3)
             if len(distractors) < 3:
                 continue
 
-            snippet, s, e = truncate_sentence_around(flat, match_span[0], match_span[1], max_len=140)
-            if s < 0 or e > len(snippet):
-                continue
             blanked = snippet[:s] + "（　　）" + snippet[e:]
             stem = f"根据《{law['shortTitle']}》{art['numText']}规定：{blanked}"
 
@@ -674,8 +711,11 @@ def build_questions(laws: List[dict], rng: random.Random) -> List[dict]:
                 target_val = m_mod.group(1)
                 mod_pool = ["应当", "可以", "不得", "严禁", "禁止", "必须", "有权"]
                 distractors = pick_distractors(target_val, mod_pool, rng, 3)
-                snippet, s, e = truncate_sentence_around(flat, m_mod.start(1), m_mod.end(1), max_len=130)
-                if s < 0 or e > len(snippet):
+                ext = extract_complete_sentence_around(flat, m_mod.start(1), m_mod.end(1), max_len=180)
+                if not ext:
+                    continue
+                snippet, s, e = ext
+                if not is_self_contained(snippet, allow_list=False):
                     continue
                 blanked = snippet[:s] + "（　　）" + snippet[e:]
                 stem = f"根据《{law['shortTitle']}》{art['numText']}规定：{blanked}"
@@ -718,6 +758,8 @@ def build_questions(laws: List[dict], rng: random.Random) -> List[dict]:
                 elif not enum_items and not lead and 8 <= len(ln) <= 95:
                     lead = re.sub(r"[：:；。]+$", "", ln)
             if not lead or len(enum_items) < 3:
+                continue
+            if not is_self_contained(lead, allow_list=True):
                 continue
             # Ensure unique items
             uniq_items = list(dict.fromkeys(enum_items))
@@ -775,17 +817,18 @@ def build_questions(laws: List[dict], rng: random.Random) -> List[dict]:
         judge_candidates = []
         for art in arts:
             flat = art["text"].replace("\n", " ").strip()
-            # Take clean first sentence
-            parts = [s.strip() for s in flat.split("。") if 16 <= len(s.strip()) <= 110]
-            if not parts:
-                continue
-            sent = parts[0] + "。"
-            # Skip sentences starting with ambiguous pronouns or list stubs
-            if sent.startswith(("（", "前款", "本款", "依照前款", "违反前款", "符合前款", "有下列", "本法所称", "下列")):
-                continue
-            if sent.endswith("：。") or "：" in sent[-4:]:
-                continue
-            judge_candidates.append((art, sent))
+            # Find first self-contained full sentence in the article
+            for raw_sent in flat.split("。"):
+                s_clean = raw_sent.strip()
+                if not (16 <= len(s_clean) <= 135):
+                    continue
+                sent = s_clean + "。"
+                if sent.startswith(("（", "本法所称", "本条例所称", "本办法所称")):
+                    continue
+                if not is_self_contained(sent, allow_list=False):
+                    continue
+                judge_candidates.append((art, sent))
+                break
 
         # Try mutating candidate sentences first so we get ~50% false / ~50% true
         false_pool: List[Tuple[dict, str, str, str]] = []
@@ -932,6 +975,9 @@ def verify_outputs(manifest: dict, laws: List[dict], questions: List[dict], flas
             errors.append(f"Duplicate option text in {q['id']}: {opt_texts}")
         if not q["answer"] or any(a not in opt_keys for a in q["answer"]):
             errors.append(f"Invalid answer keys in {q['id']}: {q['answer']} vs {opt_keys}")
+        stem_body = q["stem"].split("规定：", 1)[-1] if "规定：" in q["stem"] else (q["stem"].split("规定，", 1)[-1] if "规定，" in q["stem"] else q["stem"])
+        if not is_self_contained(stem_body, allow_list=(q["type"] == "multiple")):
+            errors.append(f"Non-self-contained stem in {q['id']} ({q['type']} {q['lawTitle']} {q['articleNum']}): {stem_body[:60]}")
 
     # Verify flashcards
     if len(flashcards) < 1800:
@@ -941,6 +987,8 @@ def verify_outputs(manifest: dict, laws: List[dict], questions: List[dict], flas
             errors.append(f"Flashcard references unknown lawId: {fc['lawId']}")
         if not fc["spans"]:
             errors.append(f"Flashcard has no spans: {fc['id']}")
+        if not is_self_contained(fc["text"], allow_list=False):
+            errors.append(f"Non-self-contained flashcard {fc['id']}: {fc['text'][:60]}")
         for sp in fc["spans"]:
             if fc["text"][sp["start"]:sp["end"]] != sp["answer"]:
                 errors.append(f"Flashcard span mismatch in {fc['id']}")
