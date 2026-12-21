@@ -74,14 +74,16 @@ export const LawReaderPage: React.FC<Props> = ({
   // Pagination / windowing for huge codes (民法典 1260 / 生态环境法典 1242)
   const [renderLimit, setRenderLimit] = useState(120);
 
-  // AI modal state
+  // AI modal state (caches both tabs until modal is closed, and requires explicit confirmation before calling API)
   const [aiModal, setAiModal] = useState<{
     article: Article;
-    loading: boolean;
     mode: 'explain' | 'questions';
+    explainLoading: boolean;
     explainText?: string;
+    explainError?: string;
+    questionsLoading: boolean;
     questions?: Question[];
-    error?: string;
+    questionsError?: string;
   } | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -238,28 +240,52 @@ export const LawReaderPage: React.FC<Props> = ({
     }
   };
 
-  const handleAiExplain = async (art: Article) => {
+  const openAiModal = (art: Article) => {
+    setAiModal({
+      article: art,
+      mode: 'explain',
+      explainLoading: false,
+      questionsLoading: false,
+    });
+  };
+
+  const runAiExplain = async (art: Article) => {
     if (!law) return;
-    setAiModal({ article: art, loading: true, mode: 'explain' });
+    setAiModal((prev) =>
+      prev && prev.article.id === art.id
+        ? { ...prev, mode: 'explain', explainLoading: true, explainError: undefined }
+        : prev,
+    );
     try {
       const explainText = await explainWithAi(
         settings.llmConfig,
         `请解析以下法条：《${law.shortTitle}》${art.numText}\n${art.text}`,
       );
-      setAiModal({ article: art, loading: false, mode: 'explain', explainText });
+      setAiModal((prev) =>
+        prev && prev.article.id === art.id
+          ? { ...prev, explainLoading: false, explainText, explainError: undefined }
+          : prev,
+      );
     } catch (e) {
-      setAiModal({
-        article: art,
-        loading: false,
-        mode: 'explain',
-        error: e instanceof Error ? e.message : 'AI 请求失败',
-      });
+      setAiModal((prev) =>
+        prev && prev.article.id === art.id
+          ? {
+              ...prev,
+              explainLoading: false,
+              explainError: e instanceof Error ? e.message : 'AI 请求失败',
+            }
+          : prev,
+      );
     }
   };
 
-  const handleAiGenerate = async (art: Article) => {
+  const runAiGenerate = async (art: Article) => {
     if (!law) return;
-    setAiModal({ article: art, loading: true, mode: 'questions' });
+    setAiModal((prev) =>
+      prev && prev.article.id === art.id
+        ? { ...prev, mode: 'questions', questionsLoading: true, questionsError: undefined }
+        : prev,
+    );
     try {
       const qs = await generateAiQuestions(
         settings.llmConfig,
@@ -270,14 +296,21 @@ export const LawReaderPage: React.FC<Props> = ({
         art.numText,
         art.text,
       );
-      setAiModal({ article: art, loading: false, mode: 'questions', questions: qs });
+      setAiModal((prev) =>
+        prev && prev.article.id === art.id
+          ? { ...prev, questionsLoading: false, questions: qs, questionsError: undefined }
+          : prev,
+      );
     } catch (e) {
-      setAiModal({
-        article: art,
-        loading: false,
-        mode: 'questions',
-        error: e instanceof Error ? e.message : 'AI 出题失败',
-      });
+      setAiModal((prev) =>
+        prev && prev.article.id === art.id
+          ? {
+              ...prev,
+              questionsLoading: false,
+              questionsError: e instanceof Error ? e.message : 'AI 出题失败',
+            }
+          : prev,
+      );
     }
   };
 
@@ -473,7 +506,7 @@ export const LawReaderPage: React.FC<Props> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleAiExplain(art)}
+                      onClick={() => openAiModal(art)}
                       className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
                       style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
                     >
@@ -711,43 +744,93 @@ export const LawReaderPage: React.FC<Props> = ({
             <div className="flex gap-2 px-4 pt-3">
               <button
                 type="button"
-                onClick={() => handleAiExplain(aiModal.article)}
+                onClick={() =>
+                  setAiModal((prev) => (prev ? { ...prev, mode: 'explain' } : null))
+                }
                 className="flex-1 rounded-xl py-2 text-xs font-semibold"
                 style={{
                   backgroundColor: aiModal.mode === 'explain' ? 'var(--primary)' : 'var(--surface-alt)',
                   color: aiModal.mode === 'explain' ? 'var(--primary-text)' : 'var(--text-secondary)',
                 }}
               >
-                考点精解与案例
+                考点精解与案例{aiModal.explainText ? ' ✓' : ''}
               </button>
               <button
                 type="button"
-                onClick={() => handleAiGenerate(aiModal.article)}
+                onClick={() =>
+                  setAiModal((prev) => (prev ? { ...prev, mode: 'questions' } : null))
+                }
                 className="flex-1 rounded-xl py-2 text-xs font-semibold"
                 style={{
                   backgroundColor: aiModal.mode === 'questions' ? 'var(--primary)' : 'var(--surface-alt)',
                   color: aiModal.mode === 'questions' ? 'var(--primary-text)' : 'var(--text-secondary)',
                 }}
               >
-                现场命制 2 道题
+                现场命制 2 道题{aiModal.questions ? ' ✓' : ''}
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto px-4 py-3 text-sm leading-relaxed">
-              {aiModal.loading ? (
+              {aiModal.mode === 'explain' ? (
+                aiModal.explainLoading ? (
+                  <div className="py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                    正在调用大模型生成解析，请稍候…
+                  </div>
+                ) : aiModal.explainText ? (
+                  <div className="space-y-3">
+                    <div className="whitespace-pre-wrap text-[13px]" style={{ color: 'var(--text)' }}>
+                      {aiModal.explainText}
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('确定重新调用 AI 生成考点精解吗？（将消耗一次 API 请求）')) {
+                            runAiExplain(aiModal.article);
+                          }
+                        }}
+                        className="rounded-lg px-2.5 py-1 text-[11px] font-medium"
+                        style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+                      >
+                        重新生成
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 py-4">
+                    {aiModal.explainError && (
+                      <div
+                        className="rounded-xl p-3 text-xs"
+                        style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                      >
+                        {aiModal.explainError}
+                      </div>
+                    )}
+                    <div
+                      className="rounded-2xl border p-4 text-center space-y-2"
+                      style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)' }}
+                    >
+                      <p className="text-xs font-bold" style={{ color: 'var(--text)' }}>
+                        《{law?.shortTitle}》{aiModal.article.numText} · 考点精解
+                      </p>
+                      <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                        点击下方按钮后才会调用 AI（{settings.llmConfig.model || '未配置'}），生成后在关闭本窗口前切换标签页不会重复扣费。
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => runAiExplain(aiModal.article)}
+                        className="mt-1 inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-bold"
+                        style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-text)' }}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        确认调用 AI 生成解析
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : aiModal.questionsLoading ? (
                 <div className="py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-                  正在调用大模型接口，请稍候…
-                </div>
-              ) : aiModal.error ? (
-                <div
-                  className="rounded-xl p-3 text-xs"
-                  style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
-                >
-                  {aiModal.error}
-                </div>
-              ) : aiModal.mode === 'explain' ? (
-                <div className="whitespace-pre-wrap text-[13px]" style={{ color: 'var(--text)' }}>
-                  {aiModal.explainText}
+                  正在调用大模型命制题目，请稍候…
                 </div>
               ) : aiModal.questions ? (
                 <div className="space-y-3">
@@ -795,8 +878,53 @@ export const LawReaderPage: React.FC<Props> = ({
                       </button>
                     )}
                   </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('确定重新调用 AI 命制 2 道题吗？（将消耗一次 API 请求）')) {
+                          runAiGenerate(aiModal.article);
+                        }
+                      }}
+                      className="rounded-lg px-2.5 py-1 text-[11px] font-medium"
+                      style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+                    >
+                      重新出题
+                    </button>
+                  </div>
                 </div>
-              ) : null}
+              ) : (
+                <div className="space-y-3 py-4">
+                  {aiModal.questionsError && (
+                    <div
+                      className="rounded-xl p-3 text-xs"
+                      style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                    >
+                      {aiModal.questionsError}
+                    </div>
+                  )}
+                  <div
+                    className="rounded-2xl border p-4 text-center space-y-2"
+                    style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)' }}
+                  >
+                    <p className="text-xs font-bold" style={{ color: 'var(--text)' }}>
+                      《{law?.shortTitle}》{aiModal.article.numText} · AI 现场出题
+                    </p>
+                    <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      点击下方按钮后才会调用 AI（{settings.llmConfig.model || '未配置'}）命制 2 道竞赛题，生成后在关闭本窗口前切换标签页不会重复扣费。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => runAiGenerate(aiModal.article)}
+                      className="mt-1 inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-bold"
+                      style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-text)' }}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      确认调用 AI 命制 2 道题
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

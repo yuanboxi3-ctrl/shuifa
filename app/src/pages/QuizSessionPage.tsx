@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Flag,
   Grid2x2,
   Sparkles,
@@ -14,13 +15,16 @@ import {
 } from 'lucide-react';
 import type {
   AppSettings,
+  Article,
   ExamHistoryRecord,
   Manifest,
   Question,
 } from '../types';
 import { db, recordAnswerResult } from '../db/database';
-import { gradeExam, isAnswerCorrect } from '../services/quizEngine';
+import { detectHorizontalSwipe, gradeExam, isAnswerCorrect } from '../services/quizEngine';
 import { explainWithAi } from '../services/llmService';
+import { loadLaw } from '../services/dataLoader';
+import { HighlightedText } from '../components/HighlightedText';
 
 interface Props {
   mode: 'practice' | 'wrong' | 'mock' | 'review';
@@ -31,7 +35,6 @@ interface Props {
   manifest: Manifest;
   settings: AppSettings;
   onBack: () => void;
-  onOpenLaw: (lawId: string, articleId: string) => void;
   onDataChanged: () => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -58,7 +61,6 @@ export const QuizSessionPage: React.FC<Props> = ({
   manifest,
   settings,
   onBack,
-  onOpenLaw,
   onDataChanged,
   onToast,
 }) => {
@@ -72,9 +74,21 @@ export const QuizSessionPage: React.FC<Props> = ({
   const [remainingSec, setRemainingSec] = useState(durationMin * 60);
   const [examResult, setExamResult] = useState<ExamHistoryRecord | null>(null);
   const [aiExplainMap, setAiExplainMap] = useState<Record<string, string>>({});
+  const [confirmAiForQId, setConfirmAiForQId] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [lawSheet, setLawSheet] = useState<{
+    loading: boolean;
+    lawTitle: string;
+    articleNum: string;
+    chapterPath?: string;
+    articleText: string;
+    prevArticle?: Article;
+    nextArticle?: Article;
+    error?: string;
+  } | null>(null);
   const startedAtRef = useRef(Date.now());
   const autoSubmittedRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const isMockActive = mode === 'mock' && !examResult;
   const isReviewing = mode === 'review' || Boolean(examResult);
@@ -187,17 +201,91 @@ export const QuizSessionPage: React.FC<Props> = ({
 
   const handleAiExplain = async () => {
     if (!currentQ || aiLoading) return;
+    setConfirmAiForQId(null);
     setAiLoading(true);
     try {
+      const qid = currentQ.id;
       const txt = await explainWithAi(
         settings.llmConfig,
         `题干：${currentQ.stem}\n选项：${currentQ.options.map((o) => `${o.key}.${o.text}`).join(' ')}\n正确答案：${currentQ.answer.join('、')}\n法条出处：《${currentQ.lawTitle}》${currentQ.articleNum}\n请简洁说明为什么选此答案以及易错点。`,
       );
-      setAiExplainMap((prev) => ({ ...prev, [currentQ.id]: txt }));
+      setAiExplainMap((prev) => ({ ...prev, [qid]: txt }));
     } catch (e) {
       onToast(e instanceof Error ? e.message : 'AI 解析失败');
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const openInlineLawSheet = async (q: Question) => {
+    setLawSheet({
+      loading: true,
+      lawTitle: q.lawTitle,
+      articleNum: q.articleNum,
+      articleText: q.originalText || '',
+    });
+    try {
+      const doc = await loadLaw(q.lawId);
+      const artIdx = doc.articles.findIndex((a) => a.id === q.articleId);
+      if (artIdx < 0) {
+        setLawSheet({
+          loading: false,
+          lawTitle: doc.shortTitle,
+          articleNum: q.articleNum,
+          articleText: q.originalText || '未找到对应条款原文',
+        });
+        return;
+      }
+      const art = doc.articles[artIdx];
+      const pathParts = [art.part, art.subpart, art.chapter, art.section].filter(Boolean);
+      setLawSheet({
+        loading: false,
+        lawTitle: doc.shortTitle,
+        articleNum: art.numText,
+        chapterPath: pathParts.join(' · ') || undefined,
+        articleText: art.text,
+        prevArticle: artIdx > 0 ? doc.articles[artIdx - 1] : undefined,
+        nextArticle: artIdx < doc.articles.length - 1 ? doc.articles[artIdx + 1] : undefined,
+      });
+    } catch (e) {
+      setLawSheet({
+        loading: false,
+        lawTitle: q.lawTitle,
+        articleNum: q.articleNum,
+        articleText: q.originalText || '',
+        error: e instanceof Error ? e.message : '加载法条失败',
+      });
+    }
+  };
+
+  const goToIndex = (nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(questions.length - 1, nextIdx));
+    if (clamped === index) return;
+    setIndex(clamped);
+    setConfirmAiForQId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (showSheet || lawSheet || e.touches.length !== 1) return;
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!touchStartRef.current || showSheet || lawSheet || e.changedTouches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+    const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+    const dir = detectHorizontalSwipe(dx, dy);
+    if (dir === 'left') {
+      if (index < questions.length - 1) goToIndex(index + 1);
+      else onToast('已经是最后一题了');
+    } else if (dir === 'right') {
+      if (index > 0) goToIndex(index - 1);
+      else onToast('已经是第一题了');
     }
   };
 
@@ -367,7 +455,11 @@ export const QuizSessionPage: React.FC<Props> = ({
       </div>
 
       {/* Question Card */}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-4 space-y-3.5">
+      <main
+        className="mx-auto w-full max-w-lg flex-1 px-4 pt-4 space-y-3.5"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
         <div className="card rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
@@ -480,7 +572,7 @@ export const QuizSessionPage: React.FC<Props> = ({
               {currentQ.lawId !== 'custom' && currentQ.articleId && (
                 <button
                   type="button"
-                  onClick={() => onOpenLaw(currentQ.lawId, currentQ.articleId)}
+                  onClick={() => openInlineLawSheet(currentQ)}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
                   style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
                 >
@@ -505,10 +597,38 @@ export const QuizSessionPage: React.FC<Props> = ({
                 </div>
                 {aiExplainMap[currentQ.id]}
               </div>
+            ) : confirmAiForQId === currentQ.id ? (
+              <div
+                className="rounded-xl border p-3 space-y-2 text-xs"
+                style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)' }}
+              >
+                <p style={{ color: 'var(--text)' }}>
+                  确认调用 AI（<span className="font-semibold">{settings.llmConfig.model || '未配置'}</span>）解析本题？这将消耗一次 API 请求。
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAiForQId(null)}
+                    className="rounded-lg px-3 py-1.5 font-semibold"
+                    style={{ backgroundColor: 'var(--surface)', color: 'var(--text-secondary)' }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={handleAiExplain}
+                    className="rounded-lg px-3 py-1.5 font-bold"
+                    style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-text)' }}
+                  >
+                    确认调用
+                  </button>
+                </div>
+              </div>
             ) : (
               <button
                 type="button"
-                onClick={handleAiExplain}
+                onClick={() => setConfirmAiForQId(currentQ.id)}
                 disabled={aiLoading}
                 className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
                 style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
@@ -519,6 +639,10 @@ export const QuizSessionPage: React.FC<Props> = ({
             )}
           </div>
         )}
+
+        <p className="pb-2 text-center text-[10px]" style={{ color: 'var(--text-muted)' }}>
+          左右滑动屏幕可快速切换上一题 / 下一题
+        </p>
       </main>
 
       {/* Bottom Action Bar */}
@@ -530,7 +654,7 @@ export const QuizSessionPage: React.FC<Props> = ({
           <button
             type="button"
             disabled={index === 0}
-            onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            onClick={() => goToIndex(index - 1)}
             className="flex items-center justify-center rounded-xl px-3.5 py-2.5 text-xs font-bold disabled:opacity-40"
             style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text)' }}
           >
@@ -563,7 +687,7 @@ export const QuizSessionPage: React.FC<Props> = ({
           <button
             type="button"
             disabled={index >= questions.length - 1}
-            onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}
+            onClick={() => goToIndex(index + 1)}
             className="flex items-center justify-center rounded-xl px-3.5 py-2.5 text-xs font-bold disabled:opacity-40"
             style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-text)' }}
           >
@@ -608,7 +732,7 @@ export const QuizSessionPage: React.FC<Props> = ({
                     key={q.id}
                     type="button"
                     onClick={() => {
-                      setIndex(i);
+                      goToIndex(i);
                       setShowSheet(false);
                     }}
                     className={`relative h-10 rounded-xl text-xs font-bold ${i === index ? 'ring-2 ring-offset-1 ring-[#0284C7]' : ''}`}
@@ -634,6 +758,120 @@ export const QuizSessionPage: React.FC<Props> = ({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Inline Original Statute Sheet (preserves quiz progress) */}
+      {lawSheet && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end">
+          <div className="flex-1 bg-black/45" onClick={() => setLawSheet(null)} />
+          <div
+            className="max-h-[78vh] flex flex-col rounded-t-3xl border-t safe-bottom"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+              <div className="min-w-0 flex-1 pr-2">
+                <div className="flex items-center gap-1.5">
+                  <BookOpen className="h-4 w-4 shrink-0" style={{ color: 'var(--primary)' }} />
+                  <span className="truncate text-sm font-bold" style={{ color: 'var(--text)' }}>
+                    《{lawSheet.lawTitle}》{lawSheet.articleNum}
+                  </span>
+                </div>
+                {lawSheet.chapterPath && (
+                  <p className="mt-0.5 truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    {lawSheet.chapterPath}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(`《${lawSheet.lawTitle}》${lawSheet.articleNum}\n${lawSheet.articleText}`);
+                      onToast('已复制法条原文');
+                    } catch {
+                      onToast('复制失败');
+                    }
+                  }}
+                  className="rounded-lg p-1.5"
+                  style={{ color: 'var(--text-secondary)' }}
+                  aria-label="复制原文"
+                >
+                  <Copy className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLawSheet(null)}
+                  className="rounded-lg p-1.5"
+                  style={{ color: 'var(--text-muted)' }}
+                  aria-label="关闭"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
+              {lawSheet.loading ? (
+                <div className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                  正在读取原文…
+                </div>
+              ) : (
+                <>
+                  {lawSheet.error && (
+                    <div
+                      className="rounded-xl p-2.5 text-xs"
+                      style={{ backgroundColor: 'var(--warning-bg)', color: 'var(--warning)' }}
+                    >
+                      {lawSheet.error}（已展示题目内附原文）
+                    </div>
+                  )}
+
+                  {lawSheet.prevArticle && (
+                    <div
+                      className="rounded-xl p-3 text-xs leading-relaxed opacity-75"
+                      style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+                    >
+                      <span className="mr-1.5 font-bold">{lawSheet.prevArticle.numText}</span>
+                      {lawSheet.prevArticle.text}
+                    </div>
+                  )}
+
+                  <div
+                    className="rounded-xl border-2 p-3.5 reader-text"
+                    style={{ backgroundColor: 'var(--primary-light)', borderColor: 'var(--primary)', color: 'var(--text)' }}
+                  >
+                    <span className="mr-2 font-bold" style={{ color: 'var(--primary)' }}>
+                      {lawSheet.articleNum}
+                    </span>
+                    <HighlightedText text={lawSheet.articleText} enabled={settings.highlightKeywords} />
+                  </div>
+
+                  {lawSheet.nextArticle && (
+                    <div
+                      className="rounded-xl p-3 text-xs leading-relaxed opacity-75"
+                      style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+                    >
+                      <span className="mr-1.5 font-bold">{lawSheet.nextArticle.numText}</span>
+                      {lawSheet.nextArticle.text}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="border-t px-4 py-2.5" style={{ borderColor: 'var(--border)' }}>
+              <button
+                type="button"
+                onClick={() => setLawSheet(null)}
+                className="w-full rounded-xl py-2.5 text-xs font-bold"
+                style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-text)' }}
+              >
+                返回继续答题
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { scheduleNextReview } from '../services/sm2';
 import {
   allocateByWeights,
+  computePoolStats,
+  detectHorizontalSwipe,
   generateMockExam,
   gradeExam,
   isAnswerCorrect,
+  pickPracticeQuestions,
 } from '../services/quizEngine';
 import { computeWrongBookTransition } from '../db/database';
 import { splitHighlightSegments } from '../services/highlighter';
@@ -177,5 +180,40 @@ describe('External question bank parser', () => {
     expect(questions[1].answer).toEqual(['A', 'C']);
     expect(questions[2].answer).toEqual(['A']);
     expect(questions[2].options).toHaveLength(2);
+  });
+});
+
+describe('Quiz progress stats, unanswered priority, and swipe gesture', () => {
+  it('computes done/remaining/accuracy accurately', () => {
+    const pool: Question[] = [
+      { ...sampleQuestion, id: 'p1' },
+      { ...sampleQuestion, id: 'p2' },
+      { ...sampleQuestion, id: 'p3' },
+    ];
+    const answered = {
+      p1: { questionId: 'p1', lawId: 'shuifa', category: 'water_core', isCorrect: true, attempts: 1, answeredAt: 1 },
+      p2: { questionId: 'p2', lawId: 'shuifa', category: 'water_core', isCorrect: false, attempts: 2, answeredAt: 2 },
+    };
+    const st = computePoolStats(pool, answered);
+    expect(st).toEqual({ total: 3, done: 2, remaining: 1, correct: 1, accuracy: 50 });
+
+    const pick1 = pickPracticeQuestions(pool, answered, 10);
+    expect(pick1.allCompleted).toBe(false);
+    expect(pick1.questions.map((q) => q.id)).toEqual(['p3']);
+
+    const allDone = {
+      ...answered,
+      p3: { questionId: 'p3', lawId: 'shuifa', category: 'water_core', isCorrect: true, attempts: 1, answeredAt: 3 },
+    };
+    const pick2 = pickPracticeQuestions(pool, allDone, 10);
+    expect(pick2.allCompleted).toBe(true);
+    expect(pick2.questions).toHaveLength(3);
+  });
+
+  it('detects predominantly horizontal left/right swipes and ignores vertical scroll', () => {
+    expect(detectHorizontalSwipe(-80, 10)).toBe('left');
+    expect(detectHorizontalSwipe(90, -15)).toBe('right');
+    expect(detectHorizontalSwipe(-30, 5)).toBeNull();
+    expect(detectHorizontalSwipe(-70, 90)).toBeNull();
   });
 });

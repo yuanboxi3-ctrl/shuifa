@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  AnsweredQuestionRecord,
   AppSettings,
   BookmarkRecord,
   CategoryId,
@@ -47,6 +48,7 @@ export class ShuiFaTongDB extends Dexie {
   notes!: Table<NoteRecord, number>;
   readProgress!: Table<ReadProgressRecord, string>;
   wrongQuestions!: Table<WrongQuestionRecord, string>;
+  answeredQuestions!: Table<AnsweredQuestionRecord, string>;
   examHistory!: Table<ExamHistoryRecord, number>;
   flashcardReviews!: Table<FlashcardReviewRecord, string>;
   customQuestions!: Table<Question, string>;
@@ -60,6 +62,18 @@ export class ShuiFaTongDB extends Dexie {
       notes: '++id, &[lawId+articleId], lawId, updatedAt',
       readProgress: 'lawId, updatedAt',
       wrongQuestions: 'questionId, lawId, category, wrongCount, correctStreak, lastWrongAt',
+      examHistory: '++id, finishedAt, score',
+      flashcardReviews: 'cardId, lawId, category, nextReviewAt',
+      customQuestions: 'id, bankName, type, category, lawId, source, createdAt',
+      customDocs: 'id, title, createdAt',
+      settings: 'id',
+    });
+    this.version(2).stores({
+      bookmarks: '++id, &[lawId+articleId], lawId, createdAt',
+      notes: '++id, &[lawId+articleId], lawId, updatedAt',
+      readProgress: 'lawId, updatedAt',
+      wrongQuestions: 'questionId, lawId, category, wrongCount, correctStreak, lastWrongAt',
+      answeredQuestions: 'questionId, lawId, category, isCorrect, answeredAt',
       examHistory: '++id, finishedAt, score',
       flashcardReviews: 'cardId, lawId, category, nextReviewAt',
       customQuestions: 'id, bankName, type, category, lawId, source, createdAt',
@@ -150,8 +164,19 @@ export async function recordAnswerResult(
   question: Question,
   isCorrect: boolean,
 ): Promise<'added' | 'removed' | 'updated' | 'noop'> {
+  const now = Date.now();
+  const prevAns = await db.answeredQuestions.get(question.id);
+  await db.answeredQuestions.put({
+    questionId: question.id,
+    lawId: question.lawId,
+    category: question.category,
+    isCorrect,
+    attempts: (prevAns?.attempts ?? 0) + 1,
+    answeredAt: now,
+  });
+
   const existing = await db.wrongQuestions.get(question.id);
-  const res = computeWrongBookTransition(existing, question, isCorrect);
+  const res = computeWrongBookTransition(existing, question, isCorrect, now);
   if (res.action === 'delete') {
     await db.wrongQuestions.delete(question.id);
     return 'removed';
@@ -161,4 +186,27 @@ export async function recordAnswerResult(
     return existing ? 'updated' : 'added';
   }
   return 'noop';
+}
+
+export async function resetAnsweredRecords(filter?: {
+  category?: string;
+  lawId?: string;
+  questionIds?: string[];
+}): Promise<number> {
+  if (!filter) {
+    const cnt = await db.answeredQuestions.count();
+    await db.answeredQuestions.clear();
+    return cnt;
+  }
+  if (filter.questionIds && filter.questionIds.length > 0) {
+    await db.answeredQuestions.bulkDelete(filter.questionIds);
+    return filter.questionIds.length;
+  }
+  if (filter.category) {
+    return db.answeredQuestions.where('category').equals(filter.category).delete();
+  }
+  if (filter.lawId) {
+    return db.answeredQuestions.where('lawId').equals(filter.lawId).delete();
+  }
+  return 0;
 }

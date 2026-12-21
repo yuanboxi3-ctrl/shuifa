@@ -1,4 +1,11 @@
-import type { CategoryId, CategoryScore, MockExamConfig, Question, QuestionType } from '../types';
+import type {
+  AnsweredQuestionRecord,
+  CategoryId,
+  CategoryScore,
+  MockExamConfig,
+  Question,
+  QuestionType,
+} from '../types';
 
 const ALL_CATS: CategoryId[] = [
   'water_core',
@@ -160,4 +167,68 @@ export function gradeExam(
     totalCount: questions.length,
     categoryScores,
   };
+}
+
+export interface PoolStats {
+  total: number;
+  done: number;
+  remaining: number;
+  correct: number;
+  accuracy: number;
+}
+
+/** Compute done / remaining / accuracy stats for any question pool. */
+export function computePoolStats(
+  pool: Question[],
+  answeredMap: Record<string, AnsweredQuestionRecord>,
+): PoolStats {
+  const total = pool.length;
+  let done = 0;
+  let correct = 0;
+  for (const q of pool) {
+    const rec = answeredMap[q.id];
+    if (rec) {
+      done += 1;
+      if (rec.isCorrect) correct += 1;
+    }
+  }
+  const remaining = Math.max(0, total - done);
+  const accuracy = done > 0 ? Math.round((correct / done) * 100) : 0;
+  return { total, done, remaining, correct, accuracy };
+}
+
+/**
+ * Pick practice questions prioritizing unanswered ones first.
+ * Falls back to full shuffled review when all questions in the pool are done.
+ */
+export function pickPracticeQuestions(
+  pool: Question[],
+  answeredMap: Record<string, AnsweredQuestionRecord>,
+  limit?: number,
+  rng: () => number = Math.random,
+): { questions: Question[]; allCompleted: boolean } {
+  const unanswered = pool.filter((q) => !answeredMap[q.id]);
+  if (unanswered.length > 0) {
+    const chosen = shuffle(unanswered, rng);
+    return {
+      questions: limit ? chosen.slice(0, limit) : chosen,
+      allCompleted: false,
+    };
+  }
+  const all = shuffle(pool, rng);
+  return {
+    questions: limit ? all.slice(0, limit) : all,
+    allCompleted: pool.length > 0,
+  };
+}
+
+/** Classify a touch gesture into left/right swipe when predominantly horizontal. */
+export function detectHorizontalSwipe(
+  dx: number,
+  dy: number,
+  threshold = 55,
+): 'left' | 'right' | null {
+  if (Math.abs(dx) < threshold) return null;
+  if (Math.abs(dx) <= Math.abs(dy) * 1.25) return null;
+  return dx < 0 ? 'left' : 'right';
 }

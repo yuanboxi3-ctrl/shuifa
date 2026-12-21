@@ -3,6 +3,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import type {
+  AnsweredQuestionRecord,
   AppSettings,
   CustomDocRecord,
   ExamHistoryRecord,
@@ -46,6 +47,7 @@ export function App() {
   const [customQuestions, setCustomQuestions] = useState<Question[]>([]);
   const [customDocs, setCustomDocs] = useState<CustomDocRecord[]>([]);
   const [wrongQuestions, setWrongQuestions] = useState<WrongQuestionRecord[]>([]);
+  const [answeredMap, setAnsweredMap] = useState<Record<string, AnsweredQuestionRecord>>({});
   const [examHistory, setExamHistory] = useState<ExamHistoryRecord[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadProgressRecord>>({});
   const [reviewMap, setReviewMap] = useState<Record<string, FlashcardReviewRecord>>({});
@@ -67,11 +69,12 @@ export function App() {
   }, []);
 
   const refreshLocalData = useCallback(async () => {
-    const [bms, nts, progs, wrongs, exams, revs, cqs, cdocs, cfg] = await Promise.all([
+    const [bms, nts, progs, wrongs, answeredList, exams, revs, cqs, cdocs, cfg] = await Promise.all([
       db.bookmarks.count(),
       db.notes.count(),
       db.readProgress.toArray(),
       db.wrongQuestions.orderBy('lastWrongAt').reverse().toArray(),
+      db.answeredQuestions.toArray(),
       db.examHistory.orderBy('finishedAt').reverse().toArray(),
       db.flashcardReviews.toArray(),
       db.customQuestions.orderBy('createdAt').reverse().toArray(),
@@ -86,6 +89,11 @@ export function App() {
     });
     setProgressMap(pm);
     setWrongQuestions(wrongs);
+    const am: Record<string, AnsweredQuestionRecord> = {};
+    answeredList.forEach((a) => {
+      am[a.questionId] = a;
+    });
+    setAnsweredMap(am);
     setExamHistory(exams);
     const rm: Record<string, FlashcardReviewRecord> = {};
     revs.forEach((r) => {
@@ -257,7 +265,6 @@ export function App() {
             manifest={manifest}
             settings={settings}
             onBack={popView}
-            onOpenLaw={openLaw}
             onDataChanged={refreshLocalData}
             onToast={showToast}
           />
@@ -288,11 +295,13 @@ export function App() {
               builtinQuestions={builtinQuestions}
               customQuestions={customQuestions}
               wrongQuestions={wrongQuestions}
+              answeredMap={answeredMap}
               examHistory={examHistory}
               settings={settings}
               onUpdateSettings={handleUpdateSettings}
               onStartQuiz={startQuiz}
               onReviewExam={reviewExam}
+              onDataChanged={refreshLocalData}
               onToast={showToast}
             />
           )}

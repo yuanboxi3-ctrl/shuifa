@@ -5,12 +5,15 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  History,
   Play,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Trophy,
 } from 'lucide-react';
 import type {
+  AnsweredQuestionRecord,
   AppSettings,
   CategoryId,
   ExamHistoryRecord,
@@ -19,18 +22,26 @@ import type {
   Question,
   WrongQuestionRecord,
 } from '../types';
-import { generateMockExam, shuffle } from '../services/quizEngine';
+import { resetAnsweredRecords } from '../db/database';
+import {
+  computePoolStats,
+  generateMockExam,
+  pickPracticeQuestions,
+  shuffle,
+} from '../services/quizEngine';
 
 interface Props {
   manifest: Manifest;
   builtinQuestions: Question[];
   customQuestions: Question[];
   wrongQuestions: WrongQuestionRecord[];
+  answeredMap: Record<string, AnsweredQuestionRecord>;
   examHistory: ExamHistoryRecord[];
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onStartQuiz: (mode: 'practice' | 'wrong' | 'mock', title: string, questions: Question[], durationMin?: number) => void;
   onReviewExam: (record: ExamHistoryRecord) => void;
+  onDataChanged: () => Promise<void>;
   onToast: (msg: string) => void;
 }
 
@@ -39,41 +50,54 @@ export const QuizHubPage: React.FC<Props> = ({
   builtinQuestions,
   customQuestions,
   wrongQuestions,
+  answeredMap,
   examHistory,
   settings,
   onUpdateSettings,
   onStartQuiz,
   onReviewExam,
+  onDataChanged,
   onToast,
 }) => {
   const [selectedLawId, setSelectedLawId] = useState<string>('all');
   const [showMockCfg, setShowMockCfg] = useState(false);
+  const [showExamHistory, setShowExamHistory] = useState(false);
   const [draftCfg, setDraftCfg] = useState<MockExamConfig>(settings.mockConfig);
 
   const allPool = useMemo(() => [...builtinQuestions, ...customQuestions], [builtinQuestions, customQuestions]);
+  const overallStats = useMemo(() => computePoolStats(allPool, answeredMap), [allPool, answeredMap]);
+  const new2026Pool = useMemo(() => builtinQuestions.filter((q) => q.isNew2026), [builtinQuestions]);
+  const new2026Stats = useMemo(() => computePoolStats(new2026Pool, answeredMap), [new2026Pool, answeredMap]);
+  const customStats = useMemo(() => computePoolStats(customQuestions, answeredMap), [customQuestions, answeredMap]);
   const totalMockCount = draftCfg.singleCount + draftCfg.multipleCount + draftCfg.judgeCount;
   const weightSum = Object.values(draftCfg.weights).reduce((a, b) => a + b, 0);
 
   const startPracticeByCategory = (catId: CategoryId | 'all' | '2026' | 'custom') => {
-    let qs: Question[] = [];
+    let pool: Question[] = [];
     let title = '综合专项练习';
+    let limit: number | undefined = 30;
     if (catId === 'all') {
-      qs = shuffle(allPool).slice(0, 30);
+      pool = allPool;
       title = '综合随机练习（30题）';
     } else if (catId === '2026') {
-      qs = shuffle(builtinQuestions.filter((q) => q.isNew2026)).slice(0, 30);
+      pool = new2026Pool;
       title = '2026新修法规专项';
     } else if (catId === 'custom') {
-      qs = shuffle(customQuestions);
+      pool = customQuestions;
       title = '导入与AI题库';
+      limit = undefined;
     } else {
       const catMeta = manifest.categories.find((c) => c.id === catId);
-      qs = shuffle(allPool.filter((q) => q.category === catId)).slice(0, 30);
+      pool = allPool.filter((q) => q.category === catId);
       title = `${catMeta?.name || catId}练习`;
     }
-    if (qs.length === 0) {
+    if (pool.length === 0) {
       onToast('该分类暂无题目');
       return;
+    }
+    const { questions: qs, allCompleted } = pickPracticeQuestions(pool, answeredMap, limit);
+    if (allCompleted) {
+      onToast('本组题目已全部刷完，本次为全量复习');
     }
     onStartQuiz('practice', title, qs);
   };
@@ -84,12 +108,38 @@ export const QuizHubPage: React.FC<Props> = ({
       return;
     }
     const law = manifest.laws.find((l) => l.id === selectedLawId);
-    const qs = shuffle(builtinQuestions.filter((q) => q.lawId === selectedLawId));
-    if (qs.length === 0) {
+    const pool = builtinQuestions.filter((q) => q.lawId === selectedLawId);
+    if (pool.length === 0) {
       onToast('该法规暂无题目');
       return;
     }
+    const { questions: qs, allCompleted } = pickPracticeQuestions(pool, answeredMap);
+    if (allCompleted) {
+      onToast('该法规已全部刷完，本次为全量复习');
+    }
     onStartQuiz('practice', `《${law?.shortTitle || ''}》专项`, qs);
+  };
+
+  const handleResetAll = async () => {
+    if (overallStats.done === 0) {
+      onToast('当前暂无刷题记录');
+      return;
+    }
+    if (!window.confirm(`确定重置全部 ${overallStats.done} 道已刷记录吗？（不影响错题本和模拟考历史）`)) return;
+    await resetAnsweredRecords();
+    await onDataChanged();
+    onToast('已重置全部刷题记录');
+  };
+
+  const handleResetCategory = async (label: string, pool: Question[], e: React.MouseEvent) => {
+    e.stopPropagation();
+    const ids = pool.map((q) => q.id);
+    const doneCnt = ids.filter((id) => Boolean(answeredMap[id])).length;
+    if (doneCnt === 0) return;
+    if (!window.confirm(`确定重置「${label}」的 ${doneCnt} 道已刷记录吗？`)) return;
+    await resetAnsweredRecords({ questionIds: ids });
+    await onDataChanged();
+    onToast(`已重置「${label}」刷题记录`);
   };
 
   const startWrongBook = () => {
@@ -136,10 +186,25 @@ export const QuizHubPage: React.FC<Props> = ({
         className="safe-top sticky top-0 z-30 border-b px-4 pt-3 pb-3"
         style={{ background: 'linear-gradient(135deg, #0E5A8A 0%, #0284C7 100%)', color: '#FFFFFF', borderColor: 'transparent' }}
       >
-        <h1 className="text-lg font-bold">刷题与模拟竞赛</h1>
-        <p className="text-[11px] opacity-85">
-          内置 {builtinQuestions.length} 题（100%原文溯源） · 外部/AI 题 {customQuestions.length} 题
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h1 className="text-lg font-bold">刷题与模拟竞赛</h1>
+            <p className="text-[11px] opacity-85">
+              已刷 {overallStats.done} / {overallStats.total} 题 · 未刷 {overallStats.remaining}
+              {overallStats.done > 0 ? ` · 正确率 ${overallStats.accuracy}%` : ''}
+            </p>
+          </div>
+          {overallStats.done > 0 && (
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm active:bg-white/25"
+            >
+              <RotateCcw className="h-3 w-3" />
+              重置记录
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="px-4 pt-3.5 space-y-3.5">
@@ -264,11 +329,13 @@ export const QuizHubPage: React.FC<Props> = ({
             <div className="flex items-center justify-between">
               <Sparkles className="h-5 w-5" style={{ color: 'var(--accent)' }} />
               <span className="text-lg font-extrabold" style={{ color: 'var(--accent)' }}>
-                {builtinQuestions.filter((q) => q.isNew2026).length}
+                {new2026Stats.remaining}
               </span>
             </div>
             <p className="mt-2 text-sm font-bold" style={{ color: 'var(--text)' }}>2026新修专项</p>
-            <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>新水法/生态环境法典等</p>
+            <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              已刷 {new2026Stats.done} · 未刷 {new2026Stats.remaining}
+            </p>
           </button>
         </div>
 
@@ -286,11 +353,15 @@ export const QuizHubPage: React.FC<Props> = ({
               style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text)' }}
             >
               <option value="all">全部法规综合随机</option>
-              {manifest.laws.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.shortTitle}（{l.questionCount}题）{l.isNew2026 ? ' [2026新]' : ''}
-                </option>
-              ))}
+              {manifest.laws.map((l) => {
+                const lawQs = builtinQuestions.filter((q) => q.lawId === l.id);
+                const lawDone = lawQs.filter((q) => Boolean(answeredMap[q.id])).length;
+                return (
+                  <option key={l.id} value={l.id}>
+                    {l.shortTitle}（已刷 {lawDone}/{l.questionCount}）{l.isNew2026 ? ' [2026新]' : ''}
+                  </option>
+                );
+              })}
             </select>
             <button
               type="button"
@@ -305,79 +376,166 @@ export const QuizHubPage: React.FC<Props> = ({
 
         {/* Category Practice Grid */}
         <section className="space-y-2">
-          <h2 className="px-1 text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>分类专项练习</h2>
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>分类专项练习</h2>
+            <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>优先推送未刷题目</span>
+          </div>
           <div className="space-y-2">
             {manifest.categories.map((cat) => {
-              const cnt = allPool.filter((q) => q.category === cat.id).length;
+              const pool = allPool.filter((q) => q.category === cat.id);
+              const st = computePoolStats(pool, answeredMap);
+              const pct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
               return (
-                <button
+                <div
                   key={cat.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => startPracticeByCategory(cat.id)}
-                  className="card flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left active:scale-[0.99]"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') startPracticeByCategory(cat.id);
+                  }}
+                  className="card cursor-pointer rounded-2xl px-4 py-3 text-left transition-transform active:scale-[0.99]"
                 >
-                  <div>
-                    <div className="text-sm font-bold" style={{ color: 'var(--text)' }}>{cat.name}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {cnt} 题 · 默认权重 {cat.defaultWeight}%
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>{cat.name}</span>
+                        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>权重 {cat.defaultWeight}%</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        已刷 <span className="font-semibold" style={{ color: 'var(--primary)' }}>{st.done}</span> · 未刷{' '}
+                        <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>{st.remaining}</span> · 共 {st.total} 题
+                        {st.done > 0 ? ` · 正确率 ${st.accuracy}%` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {st.done > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleResetCategory(cat.name, pool, e)}
+                          className="rounded-lg px-2 py-1 text-[10px] font-semibold"
+                          style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+                        >
+                          重置
+                        </button>
+                      )}
+                      <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
-                </button>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--surface-alt)' }}>
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, backgroundColor: pct === 100 ? 'var(--success)' : 'var(--primary)' }}
+                    />
+                  </div>
+                </div>
               );
             })}
             {customQuestions.length > 0 && (
-              <button
-                type="button"
+              <div
+                role="button"
+                tabIndex={0}
                 onClick={() => startPracticeByCategory('custom')}
-                className="card flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left active:scale-[0.99]"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') startPracticeByCategory('custom');
+                }}
+                className="card cursor-pointer rounded-2xl px-4 py-3 text-left transition-transform active:scale-[0.99]"
               >
-                <div>
-                  <div className="text-sm font-bold" style={{ color: 'var(--accent)' }}>外部导入与 AI 题库</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {customQuestions.length} 道专属题目
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold" style={{ color: 'var(--accent)' }}>外部导入与 AI 题库</div>
+                    <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      已刷 {customStats.done} · 未刷 {customStats.remaining} · 共 {customStats.total} 题
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {customStats.done > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleResetCategory('外部导入与 AI 题库', customQuestions, e)}
+                        className="rounded-lg px-2 py-1 text-[10px] font-semibold"
+                        style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+                      >
+                        重置
+                      </button>
+                    )}
+                    <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
                   </div>
                 </div>
-                <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
-              </button>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--surface-alt)' }}>
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${customStats.total > 0 ? Math.round((customStats.done / customStats.total) * 100) : 0}%`,
+                      backgroundColor: 'var(--accent)',
+                    }}
+                  />
+                </div>
+              </div>
             )}
           </div>
         </section>
 
-        {/* Recent Mock Exams */}
+        {/* Recent Mock Exams (Collapsible) */}
         {examHistory.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="px-1 text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>最近模拟考记录</h2>
-            <div className="space-y-2">
-              {examHistory.slice(0, 5).map((rec) => {
-                const pct = rec.totalScore > 0 ? Math.round((rec.score / rec.totalScore) * 100) : 0;
-                const d = new Date(rec.finishedAt);
-                return (
-                  <button
-                    key={rec.id}
-                    type="button"
-                    onClick={() => onReviewExam(rec)}
-                    className="card flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left"
-                  >
-                    <div>
-                      <div className="text-sm font-bold" style={{ color: 'var(--text)' }}>{rec.title}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        {d.toLocaleDateString('zh-CN')} · 答对 {rec.correctCount}/{rec.totalCount} · 用时 {Math.max(1, Math.round(rec.usedSec / 60))} 分钟
+          <section className="card overflow-hidden rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setShowExamHistory((v) => !v)}
+              className="flex w-full items-center justify-between px-4 py-3 text-left"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <History className="h-4 w-4 shrink-0" style={{ color: 'var(--primary)' }} />
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>
+                  最近模拟考记录（{examHistory.length}）
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!showExamHistory && (
+                  <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                    上次 {examHistory[0].score}/{examHistory[0].totalScore}
+                  </span>
+                )}
+                {showExamHistory ? (
+                  <ChevronUp className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+                ) : (
+                  <ChevronDown className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+                )}
+              </div>
+            </button>
+            {showExamHistory && (
+              <div className="divide-y border-t px-4" style={{ borderColor: 'var(--border)' }}>
+                {examHistory.slice(0, 10).map((rec) => {
+                  const pct = rec.totalScore > 0 ? Math.round((rec.score / rec.totalScore) * 100) : 0;
+                  const d = new Date(rec.finishedAt);
+                  return (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => onReviewExam(rec)}
+                      className="flex w-full items-center justify-between py-3 text-left"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <div>
+                        <div className="text-sm font-bold" style={{ color: 'var(--text)' }}>{rec.title}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          {d.toLocaleDateString('zh-CN')} · 答对 {rec.correctCount}/{rec.totalCount} · 用时 {Math.max(1, Math.round(rec.usedSec / 60))} 分钟
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="text-base font-extrabold"
-                        style={{ color: pct >= 60 ? 'var(--success)' : 'var(--danger)' }}
-                      >
-                        {rec.score}/{rec.totalScore}
-                      </span>
-                      <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="text-base font-extrabold"
+                          style={{ color: pct >= 60 ? 'var(--success)' : 'var(--danger)' }}
+                        >
+                          {rec.score}/{rec.totalScore}
+                        </span>
+                        <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
       </div>

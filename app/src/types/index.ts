@@ -189,6 +189,15 @@ export interface WrongQuestionRecord {
   snapshot?: Question;
 }
 
+export interface AnsweredQuestionRecord {
+  questionId: string;
+  lawId: string;
+  category: string;
+  isCorrect: boolean;
+  attempts: number;
+  answeredAt: number;
+}
+
 export interface CategoryScore {
   category: string;
   correct: number;
@@ -271,6 +280,7 @@ export interface BackupPayload {
   notes: NoteRecord[];
   readProgress: ReadProgressRecord[];
   wrongQuestions: WrongQuestionRecord[];
+  answeredQuestions?: AnsweredQuestionRecord[];
   examHistory: ExamHistoryRecord[];
   flashcardReviews: FlashcardReviewRecord[];
   customQuestions: Question[];
