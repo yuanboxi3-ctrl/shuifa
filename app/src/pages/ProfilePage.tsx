@@ -163,7 +163,7 @@ export const ProfilePage: React.FC<Props> = ({
             <p className="mt-0.5 text-[11px] text-white/80">100% 本地离线存储 · 数据掌握在自己手机</p>
           </div>
           <span className="rounded-full border border-white/20 bg-white/12 px-2.5 py-0.5 text-[10.5px] font-bold">
-            v2.0.0
+            v2.0.1
           </span>
         </div>
 
@@ -495,7 +495,7 @@ export const ProfilePage: React.FC<Props> = ({
         </section>
 
         <p className="pt-2 pb-4 text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          水法通 v2.0.0 · 专为水利普法大赛依法行政赛道打造
+          水法通 v2.0.1 · 专为水利普法大赛依法行政赛道打造
         </p>
       </div>
     </div>

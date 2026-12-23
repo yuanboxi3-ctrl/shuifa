@@ -118,7 +118,7 @@ export const LawsPage: React.FC<Props> = ({
             <div className="flex items-center gap-2">
               <h1 className="text-[19px] font-extrabold tracking-wide">水法通</h1>
               <span className="rounded-md bg-white/18 px-1.5 py-0.5 text-[10px] font-bold tracking-wider backdrop-blur-sm">
-                v2.0
+                v2.0.1
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-white/80">

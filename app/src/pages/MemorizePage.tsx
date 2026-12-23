@@ -51,14 +51,15 @@ export const MemorizePage: React.FC<Props> = ({
   const [cursor, setCursor] = useState(0);
   const [revealedSpans, setRevealedSpans] = useState<Set<number>>(new Set());
 
-  // Silky drag-following swipe state
+  // Silky drag-following swipe state (decoupled from entrance animation so taps never jitter)
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [slideDir, setSlideDir] = useState<'left' | 'right'>('right');
+  const [enterAnim, setEnterAnim] = useState<'left' | 'right' | null>(null);
   const [animKey, setAnimKey] = useState(0);
-  const touchRef = useRef<{ x: number; y: number } | null>(null);
+  const touchRef = useRef<{ x: number; y: number; axis: 'h' | 'v' | null } | null>(null);
+  const didDragRef = useRef(false);
 
-  const now = Date.now();
+  const now = useMemo(() => Date.now(), [reviewMap, filterCat, filterLawId]);
 
   const dueCount = useMemo(
     () =>
@@ -101,7 +102,7 @@ export const MemorizePage: React.FC<Props> = ({
 
   const stepCard = (delta: number) => {
     if (deck.length <= 1) return;
-    setSlideDir(delta > 0 ? 'right' : 'left');
+    setEnterAnim(delta > 0 ? 'right' : 'left');
     setAnimKey((k) => k + 1);
     setCursor((c) => c + delta);
     resetReveal();
@@ -109,34 +110,63 @@ export const MemorizePage: React.FC<Props> = ({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1) return;
-    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    setIsDragging(true);
+    didDragRef.current = false;
+    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, axis: null };
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (!touchRef.current || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - touchRef.current.x;
     const dy = e.touches[0].clientY - touchRef.current.y;
-    if (Math.abs(dx) > Math.abs(dy) * 0.9) {
+
+    if (touchRef.current.axis === null) {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        touchRef.current.axis = 'h';
+        didDragRef.current = true;
+        setIsDragging(true);
+      } else if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+        touchRef.current.axis = 'v';
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (touchRef.current.axis === 'h') {
       setDragX(Math.max(-140, Math.min(140, dx)));
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    setIsDragging(false);
-    if (!touchRef.current || e.changedTouches.length !== 1) {
-      touchRef.current = null;
-      setDragX(0);
+    const start = touchRef.current;
+    touchRef.current = null;
+    if (isDragging) setIsDragging(false);
+    setDragX(0);
+
+    if (!start || start.axis !== 'h' || e.changedTouches.length !== 1) {
       return;
     }
-    const dx = e.changedTouches[0].clientX - touchRef.current.x;
-    const dy = e.changedTouches[0].clientY - touchRef.current.y;
-    touchRef.current = null;
-    setDragX(0);
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
 
     const dir = detectHorizontalSwipe(dx, dy, 48);
     if (dir === 'left') stepCard(1);
     else if (dir === 'right') stepCard(-1);
+  };
+
+  const handleTouchCancel = () => {
+    touchRef.current = null;
+    didDragRef.current = false;
+    if (isDragging) setIsDragging(false);
+    setDragX(0);
+  };
+
+  const handleClickCapture = (e: React.MouseEvent) => {
+    if (didDragRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      didDragRef.current = false;
+    }
   };
 
   const handleToggleSpan = (idx: number) => {
@@ -160,7 +190,7 @@ export const MemorizePage: React.FC<Props> = ({
     const nextRec = scheduleNextReview(prev, card.id, card.lawId, card.category, rating);
     await db.flashcardReviews.put(nextRec);
     onReviewUpdated(nextRec);
-    setSlideDir('right');
+    setEnterAnim('right');
     setAnimKey((k) => k + 1);
     resetReveal();
     if (filterCat === 'due' && rating !== 'again') {
@@ -371,12 +401,21 @@ export const MemorizePage: React.FC<Props> = ({
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
+                onTouchCancel={handleTouchCancel}
+                onClickCapture={handleClickCapture}
+                onAnimationEnd={() => setEnterAnim(null)}
                 className={`card-elevated relative min-h-[270px] rounded-3xl p-5 flex flex-col justify-between space-y-5 touch-pan-y select-none ${
-                  !isDragging ? (slideDir === 'right' ? 'anim-slide-in-right' : 'anim-slide-in-left') : ''
+                  enterAnim === 'right'
+                    ? 'anim-slide-in-right'
+                    : enterAnim === 'left'
+                      ? 'anim-slide-in-left'
+                      : ''
                 }`}
                 style={{
-                  transform: isDragging ? `translate3d(${dragX}px, 0, 0) rotate(${dragRotation}deg)` : undefined,
-                  transition: isDragging ? 'none' : 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
+                  transform:
+                    isDragging && dragX !== 0
+                      ? `translate3d(${dragX}px, 0, 0) rotate(${dragRotation}deg)`
+                      : undefined,
                 }}
               >
                 {/* Drag direction pill indicator */}
