@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  EyeOff,
   Flag,
   Grid2x2,
   Sparkles,
@@ -20,7 +21,7 @@ import type {
   Manifest,
   Question,
 } from '../types';
-import { db, recordAnswerResult } from '../db/database';
+import { blockQuestion, db, recordAnswerResult } from '../db/database';
 import { detectHorizontalSwipe, gradeExam, isAnswerCorrect } from '../services/quizEngine';
 import { explainWithAi } from '../services/llmService';
 import { loadLaw } from '../services/dataLoader';
@@ -197,6 +198,22 @@ export const QuizSessionPage: React.FC<Props> = ({
       else n.add(currentQ.id);
       return n;
     });
+  };
+
+  const [blockedLocally, setBlockedLocally] = useState<Set<string>>(new Set());
+
+  const handleBlockCurrent = async () => {
+    if (!currentQ) return;
+    if (!window.confirm('屏蔽此题后，今后练习和模拟考将不再出现（可在「已屏蔽题目」中恢复）。确定屏蔽？')) return;
+    await blockQuestion(currentQ);
+    setBlockedLocally((prev) => new Set(prev).add(currentQ.id));
+    await onDataChanged();
+    onToast('已屏蔽该题，可在「已屏蔽题目」中恢复');
+    if (index < questions.length - 1) {
+      goToIndex(index + 1);
+    } else if (index > 0) {
+      goToIndex(index - 1);
+    }
   };
 
   const handleAiExplain = async () => {
@@ -478,6 +495,22 @@ export const QuizSessionPage: React.FC<Props> = ({
                   2026新修
                 </span>
               )}
+              {currentQ.questionTag === 'case' && (
+                <span
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                  style={{ backgroundColor: 'var(--badge-case-bg)', color: 'var(--badge-case-text)' }}
+                >
+                  实务案例
+                </span>
+              )}
+              {currentQ.questionTag === 'principle' && (
+                <span
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                  style={{ backgroundColor: 'var(--badge-principle-bg)', color: 'var(--badge-principle-text)' }}
+                >
+                  核心原则
+                </span>
+              )}
               {currentQ.source !== 'builtin' && (
                 <span
                   className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
@@ -486,15 +519,38 @@ export const QuizSessionPage: React.FC<Props> = ({
                   {currentQ.source === 'ai' ? 'AI出题' : '外部导入'}
                 </span>
               )}
+              {blockedLocally.has(currentQ.id) && (
+                <span
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                  style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger)' }}
+                >
+                  已屏蔽
+                </span>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={toggleFlag}
-              className="rounded-lg p-1.5"
-              style={{ color: flaggedSet.has(currentQ.id) ? 'var(--warning)' : 'var(--text-muted)' }}
-            >
-              <Flag className={`h-4 w-4 ${flaggedSet.has(currentQ.id) ? 'fill-current' : ''}`} />
-            </button>
+            <div className="flex items-center gap-0.5">
+              {mode !== 'review' && !blockedLocally.has(currentQ.id) && (
+                <button
+                  type="button"
+                  onClick={handleBlockCurrent}
+                  className="rounded-lg p-1.5"
+                  style={{ color: 'var(--text-muted)' }}
+                  aria-label="屏蔽此题"
+                  title="屏蔽此题"
+                >
+                  <EyeOff className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleFlag}
+                className="rounded-lg p-1.5"
+                style={{ color: flaggedSet.has(currentQ.id) ? 'var(--warning)' : 'var(--text-muted)' }}
+                aria-label="标记"
+              >
+                <Flag className={`h-4 w-4 ${flaggedSet.has(currentQ.id) ? 'fill-current' : ''}`} />
+              </button>
+            </div>
           </div>
 
           <p className="text-[15px] font-semibold leading-relaxed" style={{ color: 'var(--text)' }}>

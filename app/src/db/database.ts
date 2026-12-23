@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type {
   AnsweredQuestionRecord,
   AppSettings,
+  BlockedQuestionRecord,
   BookmarkRecord,
   CategoryId,
   CustomDocRecord,
@@ -14,12 +15,31 @@ import type {
 } from '../types';
 
 export const DEFAULT_WEIGHTS: Record<CategoryId, number> = {
+  water_core: 55,
+  water_rules: 10,
+  admin_general: 21,
+  party_rules: 5,
+  major_codes: 4,
+};
+
+const LEGACY_V1_WEIGHTS: Record<CategoryId, number> = {
   water_core: 32,
   water_rules: 18,
   admin_general: 30,
   party_rules: 8,
   major_codes: 12,
 };
+
+function isLegacyDefaultWeights(w?: Partial<Record<CategoryId, number>>): boolean {
+  if (!w) return false;
+  return (
+    w.water_core === LEGACY_V1_WEIGHTS.water_core &&
+    w.water_rules === LEGACY_V1_WEIGHTS.water_rules &&
+    w.admin_general === LEGACY_V1_WEIGHTS.admin_general &&
+    w.party_rules === LEGACY_V1_WEIGHTS.party_rules &&
+    w.major_codes === LEGACY_V1_WEIGHTS.major_codes
+  );
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
@@ -49,6 +69,7 @@ export class ShuiFaTongDB extends Dexie {
   readProgress!: Table<ReadProgressRecord, string>;
   wrongQuestions!: Table<WrongQuestionRecord, string>;
   answeredQuestions!: Table<AnsweredQuestionRecord, string>;
+  blockedQuestions!: Table<BlockedQuestionRecord, string>;
   examHistory!: Table<ExamHistoryRecord, number>;
   flashcardReviews!: Table<FlashcardReviewRecord, string>;
   customQuestions!: Table<Question, string>;
@@ -80,6 +101,19 @@ export class ShuiFaTongDB extends Dexie {
       customDocs: 'id, title, createdAt',
       settings: 'id',
     });
+    this.version(3).stores({
+      bookmarks: '++id, &[lawId+articleId], lawId, createdAt',
+      notes: '++id, &[lawId+articleId], lawId, updatedAt',
+      readProgress: 'lawId, updatedAt',
+      wrongQuestions: 'questionId, lawId, category, wrongCount, correctStreak, lastWrongAt',
+      answeredQuestions: 'questionId, lawId, category, isCorrect, answeredAt',
+      blockedQuestions: 'questionId, lawId, category, blockedAt',
+      examHistory: '++id, finishedAt, score',
+      flashcardReviews: 'cardId, lawId, category, nextReviewAt',
+      customQuestions: 'id, bankName, type, category, lawId, source, createdAt',
+      customDocs: 'id, title, createdAt',
+      settings: 'id',
+    });
   }
 }
 
@@ -94,7 +128,9 @@ export async function getSettings(): Promise<AppSettings> {
     mockConfig: {
       ...DEFAULT_SETTINGS.mockConfig,
       ...(row.mockConfig || {}),
-      weights: { ...DEFAULT_WEIGHTS, ...(row.mockConfig?.weights || {}) },
+      weights: isLegacyDefaultWeights(row.mockConfig?.weights)
+        ? { ...DEFAULT_WEIGHTS }
+        : { ...DEFAULT_WEIGHTS, ...(row.mockConfig?.weights || {}) },
     },
     llmConfig: {
       ...DEFAULT_SETTINGS.llmConfig,
@@ -209,4 +245,24 @@ export async function resetAnsweredRecords(filter?: {
     return db.answeredQuestions.where('lawId').equals(filter.lawId).delete();
   }
   return 0;
+}
+
+export async function blockQuestion(q: Question): Promise<void> {
+  await db.blockedQuestions.put({
+    questionId: q.id,
+    lawId: q.lawId,
+    lawTitle: q.lawTitle,
+    category: q.category,
+    type: q.type,
+    stem: q.stem,
+    blockedAt: Date.now(),
+  });
+}
+
+export async function unblockQuestion(questionId: string): Promise<void> {
+  await db.blockedQuestions.delete(questionId);
+}
+
+export async function unblockAllQuestions(): Promise<void> {
+  await db.blockedQuestions.clear();
 }

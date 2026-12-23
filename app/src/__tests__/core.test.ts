@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scheduleNextReview } from '../services/sm2';
+import { computeWrongBookTransition } from '../db/database';
 import {
   allocateByWeights,
   computePoolStats,
@@ -9,7 +10,7 @@ import {
   isAnswerCorrect,
   pickPracticeQuestions,
 } from '../services/quizEngine';
-import { computeWrongBookTransition } from '../db/database';
+import { DEFAULT_WEIGHTS } from '../db/database';
 import { splitHighlightSegments } from '../services/highlighter';
 import { parseQuestionRows } from '../services/importExport';
 import type { Question } from '../types';
@@ -84,6 +85,19 @@ describe('Wrong book transition (2 consecutive correct auto-removal)', () => {
 });
 
 describe('Quiz engine', () => {
+  it('uses official syllabus category weights summing to 95 (+5 for 习近平法治思想 = 100)', () => {
+    expect(DEFAULT_WEIGHTS).toEqual({
+      water_core: 55,
+      water_rules: 10,
+      admin_general: 21,
+      party_rules: 5,
+      major_codes: 4,
+    });
+    const alloc = allocateByWeights(95, DEFAULT_WEIGHTS);
+    expect(alloc).toEqual(DEFAULT_WEIGHTS);
+    expect(Object.values(alloc).reduce((a, b) => a + b, 0)).toBe(95);
+  });
+
   it('allocates weights summing exactly to total', () => {
     const alloc = allocateByWeights(50, {
       water_core: 32,

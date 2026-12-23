@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  EyeOff,
   History,
   Play,
   RotateCcw,
@@ -16,6 +17,7 @@ import {
 import type {
   AnsweredQuestionRecord,
   AppSettings,
+  BlockedQuestionRecord,
   CategoryId,
   ExamHistoryRecord,
   Manifest,
@@ -36,12 +38,15 @@ interface Props {
   builtinQuestions: Question[];
   customQuestions: Question[];
   wrongQuestions: WrongQuestionRecord[];
+  blockedQuestions: BlockedQuestionRecord[];
   answeredMap: Record<string, AnsweredQuestionRecord>;
   examHistory: ExamHistoryRecord[];
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onStartQuiz: (mode: 'practice' | 'wrong' | 'mock', title: string, questions: Question[], durationMin?: number) => void;
   onReviewExam: (record: ExamHistoryRecord) => void;
+  onOpenBlocked: () => void;
+  onOpenAiLawGenerator: (lawId?: string) => void;
   onDataChanged: () => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -51,12 +56,15 @@ export const QuizHubPage: React.FC<Props> = ({
   builtinQuestions,
   customQuestions,
   wrongQuestions,
+  blockedQuestions,
   answeredMap,
   examHistory,
   settings,
   onUpdateSettings,
   onStartQuiz,
   onReviewExam,
+  onOpenBlocked,
+  onOpenAiLawGenerator,
   onDataChanged,
   onToast,
 }) => {
@@ -65,11 +73,14 @@ export const QuizHubPage: React.FC<Props> = ({
   const [showExamHistory, setShowExamHistory] = useState(false);
   const [draftCfg, setDraftCfg] = useState<MockExamConfig>(settings.mockConfig);
 
-  const allPool = useMemo(() => [...builtinQuestions, ...customQuestions], [builtinQuestions, customQuestions]);
+  const blockedIds = useMemo(() => new Set(blockedQuestions.map((b) => b.questionId)), [blockedQuestions]);
+  const activeBuiltin = useMemo(() => builtinQuestions.filter((q) => !blockedIds.has(q.id)), [builtinQuestions, blockedIds]);
+  const activeCustom = useMemo(() => customQuestions.filter((q) => !blockedIds.has(q.id)), [customQuestions, blockedIds]);
+  const allPool = useMemo(() => [...activeBuiltin, ...activeCustom], [activeBuiltin, activeCustom]);
   const overallStats = useMemo(() => computePoolStats(allPool, answeredMap), [allPool, answeredMap]);
-  const new2026Pool = useMemo(() => builtinQuestions.filter((q) => q.isNew2026), [builtinQuestions]);
+  const new2026Pool = useMemo(() => activeBuiltin.filter((q) => q.isNew2026), [activeBuiltin]);
   const new2026Stats = useMemo(() => computePoolStats(new2026Pool, answeredMap), [new2026Pool, answeredMap]);
-  const customStats = useMemo(() => computePoolStats(customQuestions, answeredMap), [customQuestions, answeredMap]);
+  const customStats = useMemo(() => computePoolStats(activeCustom, answeredMap), [activeCustom, answeredMap]);
   const totalMockCount = draftCfg.singleCount + draftCfg.multipleCount + draftCfg.judgeCount;
   const weightSum = Object.values(draftCfg.weights).reduce((a, b) => a + b, 0);
 
@@ -84,7 +95,7 @@ export const QuizHubPage: React.FC<Props> = ({
       pool = new2026Pool;
       title = '2026新修法规专项';
     } else if (catId === 'custom') {
-      pool = customQuestions;
+      pool = activeCustom;
       title = '导入与AI题库';
       limit = undefined;
     } else {
@@ -109,7 +120,7 @@ export const QuizHubPage: React.FC<Props> = ({
       return;
     }
     const law = manifest.laws.find((l) => l.id === selectedLawId);
-    const pool = builtinQuestions.filter((q) => q.lawId === selectedLawId);
+    const pool = activeBuiltin.filter((q) => q.lawId === selectedLawId);
     if (pool.length === 0) {
       onToast('该法规暂无题目');
       return;
@@ -159,6 +170,7 @@ export const QuizHubPage: React.FC<Props> = ({
     }
     const byId = new Map(allPool.map((q) => [q.id, q]));
     const qs = wrongQuestions
+      .filter((w) => !blockedIds.has(w.questionId))
       .map((w) => byId.get(w.questionId) || w.snapshot)
       .filter((q): q is Question => Boolean(q));
     if (qs.length === 0) {
@@ -192,14 +204,11 @@ export const QuizHubPage: React.FC<Props> = ({
   return (
     <div className="mx-auto max-w-lg pb-24">
       {/* Header */}
-      <header
-        className="safe-top sticky top-0 z-30 border-b px-4 pt-3 pb-3"
-        style={{ background: 'linear-gradient(135deg, #0E5A8A 0%, #0284C7 100%)', color: '#FFFFFF', borderColor: 'transparent' }}
-      >
+      <header className="hero-header safe-top sticky top-0 z-30 px-4 pt-3.5 pb-3.5 shadow-sm">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-lg font-bold">刷题与模拟竞赛</h1>
-            <p className="text-[11px] opacity-85">
+            <h1 className="text-[19px] font-extrabold tracking-wide">刷题与模拟竞赛</h1>
+            <p className="mt-0.5 text-[11px] text-white/80">
               已刷 {overallStats.done} / {overallStats.total} 题 · 未刷 {overallStats.remaining}
               {overallStats.done > 0 ? ` · 正确率 ${overallStats.accuracy}%` : ''}
             </p>
@@ -208,7 +217,7 @@ export const QuizHubPage: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleResetAll}
-              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm active:bg-white/25"
+              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-white/20 bg-white/12 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm active:bg-white/25"
             >
               <RotateCcw className="h-3 w-3" />
               重置记录
@@ -289,10 +298,10 @@ export const QuizHubPage: React.FC<Props> = ({
                     <input
                       type="range"
                       min={0}
-                      max={60}
+                      max={80}
                       value={draftCfg.weights[cat.id]}
                       onChange={(e) => updateWeight(cat.id, Number(e.target.value))}
-                      className="flex-1 accent-[#0E5A8A]"
+                      className="flex-1 accent-[#0A4D7C]"
                     />
                     <span className="w-9 text-right font-semibold" style={{ color: 'var(--primary)' }}>
                       {weightSum > 0 ? `${Math.round((draftCfg.weights[cat.id] / weightSum) * 100)}%` : '0%'}
@@ -349,6 +358,45 @@ export const QuizHubPage: React.FC<Props> = ({
           </button>
         </div>
 
+        {/* AI Custom Generator & Blocked Questions Bar */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenAiLawGenerator(selectedLawId !== 'all' ? selectedLawId : undefined)}
+            className="card flex items-center gap-2.5 rounded-2xl p-3.5 text-left active:scale-[0.985]"
+          >
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              style={{ backgroundColor: 'var(--badge-case-bg)', color: 'var(--badge-case-text)' }}
+            >
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-[13px] font-bold" style={{ color: 'var(--text)' }}>AI 定制出题</div>
+              <div className="truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>指定法规/题量/要求</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenBlocked}
+            className="card flex items-center gap-2.5 rounded-2xl p-3.5 text-left active:scale-[0.985]"
+          >
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
+            >
+              <EyeOff className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-[13px] font-bold" style={{ color: 'var(--text)' }}>已屏蔽题目</div>
+              <div className="truncate text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                {blockedQuestions.length} 道 · 可恢复
+              </div>
+            </div>
+          </button>
+        </div>
+
         {/* Single Law Quick Practice */}
         <section className="card rounded-2xl p-4 space-y-2.5">
           <div className="flex items-center gap-2">
@@ -364,11 +412,11 @@ export const QuizHubPage: React.FC<Props> = ({
             >
               <option value="all">全部法规综合随机</option>
               {manifest.laws.map((l) => {
-                const lawQs = builtinQuestions.filter((q) => q.lawId === l.id);
+                const lawQs = activeBuiltin.filter((q) => q.lawId === l.id);
                 const lawDone = lawQs.filter((q) => Boolean(answeredMap[q.id])).length;
                 return (
                   <option key={l.id} value={l.id}>
-                    {l.shortTitle}（已刷 {lawDone}/{l.questionCount}）{l.isNew2026 ? ' [2026新]' : ''}
+                    {l.shortTitle} [权重{l.weight}]（已刷 {lawDone}/{lawQs.length}）{l.isNew2026 ? ' [2026新]' : ''}
                   </option>
                 );
               })}

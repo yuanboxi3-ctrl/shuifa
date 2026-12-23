@@ -4,6 +4,7 @@ import {
   ChevronRight,
   DatabaseBackup,
   Download,
+  EyeOff,
   FileSpreadsheet,
   NotebookPen,
   Sparkles,
@@ -33,12 +34,14 @@ interface Props {
     bookmarks: number;
     notes: number;
     wrongCount: number;
+    blockedCount: number;
     exams: number;
     customQs: number;
     masteredCards: number;
   };
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onOpenBookmarks: (tab: 'bookmarks' | 'notes') => void;
+  onOpenBlocked: () => void;
   onDataChanged: () => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -48,6 +51,7 @@ export const ProfilePage: React.FC<Props> = ({
   stats,
   onUpdateSettings,
   onOpenBookmarks,
+  onOpenBlocked,
   onDataChanged,
   onToast,
 }) => {
@@ -152,14 +156,18 @@ export const ProfilePage: React.FC<Props> = ({
   return (
     <div className="mx-auto max-w-lg pb-24">
       {/* Header */}
-      <header
-        className="safe-top sticky top-0 z-30 border-b px-4 pt-4 pb-4"
-        style={{ background: 'linear-gradient(135deg, #0E5A8A 0%, #0284C7 100%)', color: '#FFFFFF', borderColor: 'transparent' }}
-      >
-        <h1 className="text-lg font-bold">我的学习中心</h1>
-        <p className="text-[11px] opacity-85">100% 本地离线存储 · 数据掌握在自己手机</p>
+      <header className="hero-header safe-top sticky top-0 z-30 px-4 pt-4 pb-4 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-[19px] font-extrabold tracking-wide">我的学习中心</h1>
+            <p className="mt-0.5 text-[11px] text-white/80">100% 本地离线存储 · 数据掌握在自己手机</p>
+          </div>
+          <span className="rounded-full border border-white/20 bg-white/12 px-2.5 py-0.5 text-[10.5px] font-bold">
+            v2.0.0
+          </span>
+        </div>
 
-        <div className="mt-3 grid grid-cols-4 gap-2 rounded-2xl bg-white/15 p-3 text-center backdrop-blur-sm">
+        <div className="mt-3 grid grid-cols-4 gap-2 rounded-2xl border border-white/15 bg-white/12 p-3 text-center backdrop-blur-sm">
           <div>
             <div className="text-lg font-black">{stats.exams}</div>
             <div className="text-[10px] opacity-85">模拟考</div>
@@ -207,6 +215,23 @@ export const ProfilePage: React.FC<Props> = ({
               <div>
                 <div className="text-sm font-bold" style={{ color: 'var(--text)' }}>我的笔记</div>
                 <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{stats.notes} 条</div>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenBlocked}
+            className="card col-span-2 flex items-center justify-between rounded-2xl p-3.5 text-left"
+          >
+            <div className="flex items-center gap-2">
+              <EyeOff className="h-4 w-4" style={{ color: 'var(--text-secondary)' }} />
+              <div>
+                <div className="text-sm font-bold" style={{ color: 'var(--text)' }}>已屏蔽题目管理</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  已屏蔽 {stats.blockedCount} 道 · 点击可恢复重刷
+                </div>
               </div>
             </div>
             <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
@@ -470,7 +495,7 @@ export const ProfilePage: React.FC<Props> = ({
         </section>
 
         <p className="pt-2 pb-4 text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          水法通 v1.0.0 · 专为水利普法大赛依法行政赛道打造
+          水法通 v2.0.0 · 专为水利普法大赛依法行政赛道打造
         </p>
       </div>
     </div>

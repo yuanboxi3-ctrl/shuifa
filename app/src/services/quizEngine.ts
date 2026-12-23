@@ -73,6 +73,26 @@ export function allocateByWeights(
   return out;
 }
 
+/** Weighted sampling without replacement using per-law official syllabus weight. */
+function weightedSample(items: Question[], count: number, rng: () => number): Question[] {
+  const remaining = [...items];
+  const picked: Question[] = [];
+  while (picked.length < count && remaining.length > 0) {
+    const totalW = remaining.reduce((sum, q) => sum + Math.max(0.5, q.lawWeight ?? 1), 0);
+    let r = rng() * totalW;
+    let idx = 0;
+    for (let i = 0; i < remaining.length; i++) {
+      r -= Math.max(0.5, remaining[i].lawWeight ?? 1);
+      if (r <= 0) {
+        idx = i;
+        break;
+      }
+    }
+    picked.push(remaining.splice(idx, 1)[0]);
+  }
+  return picked;
+}
+
 function pickWeightedByType(
   pool: Question[],
   type: QuestionType,
@@ -90,19 +110,18 @@ function pickWeightedByType(
     const need = quotas[cat];
     if (need <= 0) continue;
     const matches = typed.filter((q) => q.category === cat && !usedIds.has(q.id));
-    for (const q of matches.slice(0, need)) {
+    for (const q of weightedSample(matches, need, rng)) {
       picked.push(q);
       usedIds.add(q.id);
     }
   }
 
-  // Fill any shortfall from remaining pool of same type
+  // Fill any shortfall from remaining pool of same type using lawWeight
   if (picked.length < target) {
-    for (const q of typed) {
-      if (usedIds.has(q.id)) continue;
+    const leftovers = typed.filter((q) => !usedIds.has(q.id));
+    for (const q of weightedSample(leftovers, target - picked.length, rng)) {
       picked.push(q);
       usedIds.add(q.id);
-      if (picked.length >= target) break;
     }
   }
   return shuffle(picked, rng);

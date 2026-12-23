@@ -13,6 +13,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
+    font-variant-numeric: tabular-nums;
   }
 
   * {
@@ -25,7 +26,12 @@
 }
 
 .safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+  padding-bottom: max(env(safe-area-inset-bottom), 10px);
+}
+
+.hero-header {
+  background: var(--hero-gradient);
+  color: #FFFFFF;
 }
 
 .card {
@@ -34,33 +40,47 @@
   box-shadow: var(--shadow-card);
 }
 
+.card-elevated {
+  background-color: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-elevated);
+}
+
+.glass-nav {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-bar);
+}
+
 .reader-text {
   font-size: var(--reader-font-size);
   line-height: var(--reader-line-height);
-  letter-spacing: 0.01em;
+  letter-spacing: 0.015em;
 }
 
 .hl-deadline {
   background-color: var(--hl-deadline-bg);
   color: var(--hl-deadline-text);
-  border-radius: 4px;
-  padding: 0 3px;
+  border-radius: 5px;
+  padding: 1px 4px;
   font-weight: 600;
 }
 
 .hl-modality {
   background-color: var(--hl-modality-bg);
   color: var(--hl-modality-text);
-  border-radius: 4px;
-  padding: 0 3px;
+  border-radius: 5px;
+  padding: 1px 4px;
   font-weight: 600;
 }
 
 .hl-authority {
   background-color: var(--hl-authority-bg);
   color: var(--hl-authority-text);
-  border-radius: 4px;
-  padding: 0 3px;
+  border-radius: 5px;
+  padding: 1px 4px;
   font-weight: 500;
 }
 
@@ -74,7 +94,42 @@
   animation: flashHighlight 2.2s ease-out;
 }
 
-/* Hide scrollbars on horizontal filter chip bars */
+@keyframes cardSlideInRight {
+  0% { opacity: 0; transform: translate3d(56px, 0, 0) scale(0.96) rotate(1.5deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+}
+
+@keyframes cardSlideInLeft {
+  0% { opacity: 0; transform: translate3d(-56px, 0, 0) scale(0.96) rotate(-1.5deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+}
+
+@keyframes fadeUp {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes sheetSlideUp {
+  0% { transform: translate3d(0, 100%, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.anim-slide-in-right {
+  animation: cardSlideInRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-slide-in-left {
+  animation: cardSlideInLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-fade-up {
+  animation: fadeUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-sheet-up {
+  animation: sheetSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   Bookmark,
   BookmarkCheck,
+  Check,
   Copy,
   List,
   NotebookPen,
+  Plus,
   Sparkles,
   Type,
   X,
@@ -32,6 +34,8 @@ interface Props {
   onBack: () => void;
   onToast: (msg: string) => void;
   onStartAiQuestions?: (qs: Question[]) => void;
+  onOpenAiLawGenerator?: (lawId: string) => void;
+  onDataChanged?: () => Promise<void>;
 }
 
 const FONT_OPTIONS: Array<{ id: FontSizeMode; label: string }> = [
@@ -61,6 +65,8 @@ export const LawReaderPage: React.FC<Props> = ({
   onBack,
   onToast,
   onStartAiQuestions,
+  onOpenAiLawGenerator,
+  onDataChanged,
 }) => {
   const [law, setLaw] = useState<LawDocument | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,6 +92,7 @@ export const LawReaderPage: React.FC<Props> = ({
     questionsError?: string;
   } | null>(null);
 
+  const [addedAiIds, setAddedAiIds] = useState<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -154,16 +161,6 @@ export const LawReaderPage: React.FC<Props> = ({
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         setFlashId(articleId);
         window.setTimeout(() => setFlashId(null), 2200);
-        // Save progress
-        const art = law.articles[idx];
-        db.readProgress.put({
-          lawId: law.id,
-          lastArticleId: art.id,
-          lastArticleNum: art.numText,
-          lastArticleIndex: idx,
-          totalArticles: law.articleCount,
-          updatedAt: Date.now(),
-        });
       }
     }, 60);
   };
@@ -190,18 +187,6 @@ export const LawReaderPage: React.FC<Props> = ({
       next.add(art.id);
       setBookmarkedSet(next);
       onToast('已收藏该法条');
-    }
-    // Also mark progress
-    const idx = law.articles.findIndex((a) => a.id === art.id);
-    if (idx >= 0) {
-      db.readProgress.put({
-        lawId: law.id,
-        lastArticleId: art.id,
-        lastArticleNum: art.numText,
-        lastArticleIndex: idx,
-        totalArticles: law.articleCount,
-        updatedAt: Date.now(),
-      });
     }
   };
 
@@ -314,8 +299,22 @@ export const LawReaderPage: React.FC<Props> = ({
     }
   };
 
+  const saveSingleAiQuestion = async (q: Question) => {
+    if (addedAiIds.has(q.id)) return;
+    await db.customQuestions.put(q);
+    if (onDataChanged) await onDataChanged();
+    setAddedAiIds((prev) => new Set(prev).add(q.id));
+    onToast('已将该题添加到题库');
+  };
+
   const saveAiQuestionsToBank = async (qs: Question[]) => {
     await db.customQuestions.bulkPut(qs);
+    if (onDataChanged) await onDataChanged();
+    setAddedAiIds((prev) => {
+      const n = new Set(prev);
+      qs.forEach((q) => n.add(q.id));
+      return n;
+    });
     onToast(`已保存 ${qs.length} 道 AI 题至本地题库`);
   };
 
@@ -351,6 +350,18 @@ export const LawReaderPage: React.FC<Props> = ({
           )}
         </div>
         <div className="flex items-center gap-0.5">
+          {onOpenAiLawGenerator && law && (
+            <button
+              type="button"
+              onClick={() => onOpenAiLawGenerator(law.id)}
+              className="rounded-xl p-2 active:opacity-70"
+              style={{ color: 'var(--primary)' }}
+              aria-label="AI 整部法规出题"
+              title="AI 整部法规出题"
+            >
+              <Sparkles className="h-[19px] w-[19px]" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowToc(true)}
@@ -834,26 +845,50 @@ export const LawReaderPage: React.FC<Props> = ({
                 </div>
               ) : aiModal.questions ? (
                 <div className="space-y-3">
-                  {aiModal.questions.map((q, i) => (
-                    <div
-                      key={q.id}
-                      className="rounded-xl border p-3 text-xs space-y-1.5"
-                      style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-alt)' }}
-                    >
-                      <p className="font-bold" style={{ color: 'var(--text)' }}>
-                        {i + 1}. {q.stem}
-                      </p>
-                      {q.options.map((o) => (
-                        <p key={o.key} style={{ color: 'var(--text-secondary)' }}>
-                          {o.key}. {o.text}
+                  {aiModal.questions.map((q, i) => {
+                    const isAdded = addedAiIds.has(q.id);
+                    return (
+                      <div
+                        key={q.id}
+                        className="rounded-xl border p-3 text-xs space-y-1.5"
+                        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-alt)' }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+                          >
+                            {q.type === 'multiple' ? '多选' : q.type === 'judge' ? '判断' : '单选'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isAdded}
+                            onClick={() => saveSingleAiQuestion(q)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold"
+                            style={{
+                              backgroundColor: isAdded ? 'var(--success-bg)' : 'var(--primary)',
+                              color: isAdded ? 'var(--success)' : 'var(--primary-text)',
+                            }}
+                          >
+                            {isAdded ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                            {isAdded ? '已加入' : '添加到题库'}
+                          </button>
+                        </div>
+                        <p className="font-bold" style={{ color: 'var(--text)' }}>
+                          {i + 1}. {q.stem}
                         </p>
-                      ))}
-                      <p className="pt-1 font-semibold" style={{ color: 'var(--success)' }}>
-                        答案：{q.answer.join('、')}
-                      </p>
-                      <p style={{ color: 'var(--text-muted)' }}>{q.explanation}</p>
-                    </div>
-                  ))}
+                        {q.options.map((o) => (
+                          <p key={o.key} style={{ color: 'var(--text-secondary)' }}>
+                            {o.key}. {o.text}
+                          </p>
+                        ))}
+                        <p className="pt-1 font-semibold" style={{ color: 'var(--success)' }}>
+                          答案：{q.answer.join('、')}
+                        </p>
+                        <p style={{ color: 'var(--text-muted)' }}>{q.explanation}</p>
+                      </div>
+                    );
+                  })}
                   <div className="flex gap-2 pt-1">
                     <button
                       type="button"
@@ -861,7 +896,7 @@ export const LawReaderPage: React.FC<Props> = ({
                       className="flex-1 rounded-xl py-2.5 text-xs font-bold"
                       style={{ backgroundColor: 'var(--surface-alt)', color: 'var(--primary)' }}
                     >
-                      收藏至本地题库
+                      全部添加到题库
                     </button>
                     {onStartAiQuestions && (
                       <button

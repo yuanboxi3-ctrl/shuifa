@@ -6,7 +6,8 @@ export type CategoryId =
   | 'major_codes';
 
 export type QuestionType = 'single' | 'multiple' | 'judge';
-export type ClozeTag = 'deadline' | 'fine' | 'authority' | 'modality';
+export type QuestionTag = 'case' | 'principle' | 'standard';
+export type ClozeTag = 'principle' | 'case' | 'deadline' | 'fine' | 'authority' | 'modality';
 export type ThemeMode = 'light' | 'sepia' | 'dark';
 export type FontSizeMode = 'sm' | 'md' | 'lg' | 'xl';
 export type LineHeightMode = 'compact' | 'normal' | 'relaxed';
@@ -28,6 +29,7 @@ export interface LawManifestItem {
   revisionDate: string;
   isNew2026: boolean;
   priority: number;
+  weight: number;
   articleCount: number;
   charCount: number;
   questionCount: number;
@@ -75,6 +77,7 @@ export interface LawDocument {
   revisionDate: string;
   isNew2026: boolean;
   priority: number;
+  weight: number;
   note: string;
   preamble: string[];
   toc: TocEntry[];
@@ -88,6 +91,7 @@ export interface SearchChunkItem {
   lawTitle: string;
   category: CategoryId;
   isNew2026: boolean;
+  lawWeight?: number;
   articleId: string;
   numText: string;
   text: string;
@@ -98,6 +102,7 @@ export interface SearchResult {
   lawTitle: string;
   category: CategoryId;
   isNew2026: boolean;
+  lawWeight?: number;
   articleId: string;
   numText: string;
   snippet: string;
@@ -116,6 +121,8 @@ export interface Question {
   lawId: string;
   lawTitle: string;
   isNew2026?: boolean;
+  lawWeight?: number;
+  questionTag?: QuestionTag;
   articleId: string;
   articleNum: string;
   stem: string;
@@ -141,6 +148,7 @@ export interface Flashcard {
   lawTitle: string;
   category: CategoryId;
   isNew2026: boolean;
+  lawWeight?: number;
   articleId: string;
   articleNum: string;
   tag: ClozeTag;
@@ -196,6 +204,16 @@ export interface AnsweredQuestionRecord {
   isCorrect: boolean;
   attempts: number;
   answeredAt: number;
+}
+
+export interface BlockedQuestionRecord {
+  questionId: string;
+  lawId: string;
+  lawTitle: string;
+  category: string;
+  type: QuestionType;
+  stem: string;
+  blockedAt: number;
 }
 
 export interface CategoryScore {
@@ -281,6 +299,7 @@ export interface BackupPayload {
   readProgress: ReadProgressRecord[];
   wrongQuestions: WrongQuestionRecord[];
   answeredQuestions?: AnsweredQuestionRecord[];
+  blockedQuestions?: BlockedQuestionRecord[];
   examHistory: ExamHistoryRecord[];
   flashcardReviews: FlashcardReviewRecord[];
   customQuestions: Question[];

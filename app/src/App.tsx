@@ -5,13 +5,13 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import type {
   AnsweredQuestionRecord,
   AppSettings,
+  BlockedQuestionRecord,
   CustomDocRecord,
   ExamHistoryRecord,
   Flashcard,
   FlashcardReviewRecord,
   Manifest,
   Question,
-  ReadProgressRecord,
   WrongQuestionRecord,
 } from './types';
 import { DEFAULT_SETTINGS, db, getSettings, saveSettings } from './db/database';
@@ -26,6 +26,8 @@ import { QuizSessionPage } from './pages/QuizSessionPage';
 import { MemorizePage } from './pages/MemorizePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { BookmarksNotesPage } from './pages/BookmarksNotesPage';
+import { BlockedQuestionsPage } from './pages/BlockedQuestionsPage';
+import { AiLawGeneratorModal } from './components/AiLawGeneratorModal';
 
 type StackView =
   | { kind: 'law-reader'; lawId: string; articleId?: string }
@@ -38,7 +40,8 @@ type StackView =
       durationMin?: number;
       initialAnswers?: Record<string, string[]>;
     }
-  | { kind: 'bookmarks-notes'; tab: 'bookmarks' | 'notes' };
+  | { kind: 'bookmarks-notes'; tab: 'bookmarks' | 'notes' }
+  | { kind: 'blocked-questions' };
 
 export function App() {
   const [manifest, setManifest] = useState<Manifest | null>(null);
@@ -47,10 +50,12 @@ export function App() {
   const [customQuestions, setCustomQuestions] = useState<Question[]>([]);
   const [customDocs, setCustomDocs] = useState<CustomDocRecord[]>([]);
   const [wrongQuestions, setWrongQuestions] = useState<WrongQuestionRecord[]>([]);
+  const [blockedQuestions, setBlockedQuestions] = useState<BlockedQuestionRecord[]>([]);
   const [answeredMap, setAnsweredMap] = useState<Record<string, AnsweredQuestionRecord>>({});
   const [examHistory, setExamHistory] = useState<ExamHistoryRecord[]>([]);
-  const [progressMap, setProgressMap] = useState<Record<string, ReadProgressRecord>>({});
   const [reviewMap, setReviewMap] = useState<Record<string, FlashcardReviewRecord>>({});
+  const [aiGenLawId, setAiGenLawId] = useState<string | null>(null);
+  const [showAiGen, setShowAiGen] = useState(false);
   const [bookmarkCount, setBookmarkCount] = useState(0);
   const [noteCount, setNoteCount] = useState(0);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -69,11 +74,11 @@ export function App() {
   }, []);
 
   const refreshLocalData = useCallback(async () => {
-    const [bms, nts, progs, wrongs, answeredList, exams, revs, cqs, cdocs, cfg] = await Promise.all([
+    const [bms, nts, wrongs, blocked, answeredList, exams, revs, cqs, cdocs, cfg] = await Promise.all([
       db.bookmarks.count(),
       db.notes.count(),
-      db.readProgress.toArray(),
       db.wrongQuestions.orderBy('lastWrongAt').reverse().toArray(),
+      db.blockedQuestions.orderBy('blockedAt').reverse().toArray(),
       db.answeredQuestions.toArray(),
       db.examHistory.orderBy('finishedAt').reverse().toArray(),
       db.flashcardReviews.toArray(),
@@ -83,12 +88,8 @@ export function App() {
     ]);
     setBookmarkCount(bms);
     setNoteCount(nts);
-    const pm: Record<string, ReadProgressRecord> = {};
-    progs.forEach((p) => {
-      pm[p.lawId] = p;
-    });
-    setProgressMap(pm);
     setWrongQuestions(wrongs);
+    setBlockedQuestions(blocked);
     const am: Record<string, AnsweredQuestionRecord> = {};
     answeredList.forEach((a) => {
       am[a.questionId] = a;
@@ -196,6 +197,11 @@ export function App() {
     ]);
   }, []);
 
+  const openAiLawGenerator = useCallback((lawId?: string) => {
+    setAiGenLawId(lawId || null);
+    setShowAiGen(true);
+  }, []);
+
   const dueCount = useMemo(() => {
     const now = Date.now();
     return flashcards.filter((fc) => {
@@ -248,6 +254,8 @@ export function App() {
             onBack={popView}
             onToast={showToast}
             onStartAiQuestions={(qs) => startQuiz('practice', 'AI 现场命题练习', qs)}
+            onOpenAiLawGenerator={openAiLawGenerator}
+            onDataChanged={refreshLocalData}
           />
         ) : topView.kind === 'custom-doc' ? (
           <CustomDocReaderPage
@@ -268,6 +276,13 @@ export function App() {
             onDataChanged={refreshLocalData}
             onToast={showToast}
           />
+        ) : topView.kind === 'blocked-questions' ? (
+          <BlockedQuestionsPage
+            items={blockedQuestions}
+            onBack={popView}
+            onDataChanged={refreshLocalData}
+            onToast={showToast}
+          />
         ) : (
           <BookmarksNotesPage
             initialTab={topView.tab}
@@ -281,7 +296,6 @@ export function App() {
           {tab === 'laws' && (
             <LawsPage
               manifest={manifest}
-              progressMap={progressMap}
               customDocs={customDocs}
               onRefreshCustomDocs={refreshLocalData}
               onOpenLaw={openLaw}
@@ -295,12 +309,17 @@ export function App() {
               builtinQuestions={builtinQuestions}
               customQuestions={customQuestions}
               wrongQuestions={wrongQuestions}
+              blockedQuestions={blockedQuestions}
               answeredMap={answeredMap}
               examHistory={examHistory}
               settings={settings}
               onUpdateSettings={handleUpdateSettings}
               onStartQuiz={startQuiz}
               onReviewExam={reviewExam}
+              onOpenBlocked={() =>
+                setStack((cur) => [...cur, { kind: 'blocked-questions' }])
+              }
+              onOpenAiLawGenerator={openAiLawGenerator}
               onDataChanged={refreshLocalData}
               onToast={showToast}
             />
@@ -324,6 +343,7 @@ export function App() {
                 bookmarks: bookmarkCount,
                 notes: noteCount,
                 wrongCount: wrongQuestions.length,
+                blockedCount: blockedQuestions.length,
                 exams: examHistory.length,
                 customQs: customQuestions.length,
                 masteredCards,
@@ -331,6 +351,9 @@ export function App() {
               onUpdateSettings={handleUpdateSettings}
               onOpenBookmarks={(t) =>
                 setStack((cur) => [...cur, { kind: 'bookmarks-notes', tab: t }])
+              }
+              onOpenBlocked={() =>
+                setStack((cur) => [...cur, { kind: 'blocked-questions' }])
               }
               onDataChanged={refreshLocalData}
               onToast={showToast}
@@ -343,6 +366,18 @@ export function App() {
             dueCount={dueCount > 99 ? 0 : dueCount}
           />
         </>
+      )}
+
+      {showAiGen && manifest && (
+        <AiLawGeneratorModal
+          manifest={manifest}
+          initialLawId={aiGenLawId || undefined}
+          settings={settings}
+          onClose={() => setShowAiGen(false)}
+          onDataChanged={refreshLocalData}
+          onStartPractice={(t, qs) => startQuiz('practice', t, qs)}
+          onToast={showToast}
+        />
       )}
 
       <Toast message={toast} />

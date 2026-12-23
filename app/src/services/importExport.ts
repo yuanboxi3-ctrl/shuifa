@@ -267,6 +267,7 @@ export async function exportFullBackup(): Promise<string> {
     readProgress,
     wrongQuestions,
     answeredQuestions,
+    blockedQuestions,
     examHistory,
     flashcardReviews,
     customQuestions,
@@ -278,6 +279,7 @@ export async function exportFullBackup(): Promise<string> {
     db.readProgress.toArray(),
     db.wrongQuestions.toArray(),
     db.answeredQuestions.toArray(),
+    db.blockedQuestions.toArray(),
     db.examHistory.toArray(),
     db.flashcardReviews.toArray(),
     db.customQuestions.toArray(),
@@ -294,6 +296,7 @@ export async function exportFullBackup(): Promise<string> {
     readProgress,
     wrongQuestions,
     answeredQuestions,
+    blockedQuestions,
     examHistory,
     flashcardReviews,
     customQuestions,
@@ -324,6 +327,7 @@ export async function importFullBackup(file: File): Promise<{ items: number }> {
       db.readProgress,
       db.wrongQuestions,
       db.answeredQuestions,
+      db.blockedQuestions,
       db.examHistory,
       db.flashcardReviews,
       db.customQuestions,
@@ -354,6 +358,10 @@ export async function importFullBackup(file: File): Promise<{ items: number }> {
       if (Array.isArray(data.answeredQuestions) && data.answeredQuestions.length > 0) {
         await db.answeredQuestions.bulkPut(data.answeredQuestions);
         items += data.answeredQuestions.length;
+      }
+      if (Array.isArray(data.blockedQuestions) && data.blockedQuestions.length > 0) {
+        await db.blockedQuestions.bulkPut(data.blockedQuestions);
+        items += data.blockedQuestions.length;
       }
       if (Array.isArray(data.examHistory) && data.examHistory.length > 0) {
         await db.examHistory.bulkPut(data.examHistory.map((e) => ({ ...e, id: undefined })));

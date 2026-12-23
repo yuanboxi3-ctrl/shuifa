@@ -11,7 +11,6 @@ import type {
   CategoryId,
   CustomDocRecord,
   Manifest,
-  ReadProgressRecord,
   SearchResult,
 } from '../types';
 import { searchAllStatutes } from '../services/dataLoader';
@@ -21,7 +20,6 @@ import { HighlightedText } from '../components/HighlightedText';
 
 interface Props {
   manifest: Manifest;
-  progressMap: Record<string, ReadProgressRecord>;
   customDocs: CustomDocRecord[];
   onRefreshCustomDocs: () => Promise<void>;
   onOpenLaw: (lawId: string, articleId?: string) => void;
@@ -31,7 +29,6 @@ interface Props {
 
 export const LawsPage: React.FC<Props> = ({
   manifest,
-  progressMap,
   customDocs,
   onRefreshCustomDocs,
   onOpenLaw,
@@ -115,35 +112,33 @@ export const LawsPage: React.FC<Props> = ({
   return (
     <div className="mx-auto max-w-lg pb-24">
       {/* Header Banner */}
-      <header
-        className="safe-top sticky top-0 z-30 border-b px-4 pt-3 pb-3"
-        style={{
-          background: 'linear-gradient(135deg, #0E5A8A 0%, #0284C7 100%)',
-          borderColor: 'transparent',
-          color: '#FFFFFF',
-        }}
-      >
-        <div className="flex items-center justify-between mb-2.5">
+      <header className="hero-header safe-top sticky top-0 z-30 px-4 pt-3.5 pb-3.5 shadow-sm">
+        <div className="flex items-center justify-between mb-3">
           <div>
-            <h1 className="text-lg font-bold tracking-wide">水法通</h1>
-            <p className="text-[11px] opacity-85">
-              {manifest.totalLaws} 部法规 · {manifest.totalArticles.toLocaleString()} 条原文 · 离线秒搜
+            <div className="flex items-center gap-2">
+              <h1 className="text-[19px] font-extrabold tracking-wide">水法通</h1>
+              <span className="rounded-md bg-white/18 px-1.5 py-0.5 text-[10px] font-bold tracking-wider backdrop-blur-sm">
+                v2.0
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-white/80">
+              {manifest.totalLaws} 部法规 · {manifest.totalArticles.toLocaleString()} 条原文 · 按官方大纲权重排序
             </p>
           </div>
-          <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm">
-            水利依法行政
+          <span className="rounded-full border border-white/20 bg-white/12 px-2.5 py-1 text-[10.5px] font-semibold backdrop-blur-sm">
+            依法行政赛道
           </span>
         </div>
 
         {/* Search Bar */}
-        <div className="relative flex items-center rounded-xl bg-white/95 px-3 py-2 shadow-sm">
+        <div className="relative flex items-center rounded-2xl bg-white/95 px-3.5 py-2.5 shadow-md">
           <Search className="h-4 w-4 shrink-0 text-slate-400" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索法条关键词、期限、罚款、主管机关..."
-            className="ml-2 w-full bg-transparent text-sm text-slate-800 placeholder-slate-400 outline-none"
+            placeholder="搜索法条关键词、原则、期限、罚款..."
+            className="ml-2 w-full bg-transparent text-[13.5px] text-slate-800 placeholder-slate-400 outline-none"
           />
           {query && (
             <button
@@ -280,59 +275,48 @@ export const LawsPage: React.FC<Props> = ({
         ) : (
           <>
             {/* Law List */}
-            {filteredLaws.map((law) => {
-              const prog = progressMap[law.id];
-              const pct =
-                prog && law.articleCount > 0
-                  ? Math.min(100, Math.round(((prog.lastArticleIndex + 1) / law.articleCount) * 100))
-                  : 0;
-              return (
-                <button
-                  key={law.id}
-                  type="button"
-                  onClick={() => onOpenLaw(law.id, prog?.lastArticleId)}
-                  className="card block w-full rounded-2xl p-3.5 text-left transition-transform active:scale-[0.99]"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-[15px] font-bold leading-snug" style={{ color: 'var(--text)' }}>
-                          {law.shortTitle}
-                        </h3>
-                        {law.isNew2026 && (
-                          <span
-                            className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
-                            style={{ backgroundColor: 'var(--badge-new-bg)', color: 'var(--badge-new-text)' }}
-                          >
-                            2026新修
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        <span>{law.articleCount} 条</span>
-                        <span>{(law.charCount / 1000).toFixed(1)}k 字</span>
-                        <span>题库 {law.questionCount}</span>
-                        {law.revisionDate && <span>{law.revisionDate}</span>}
-                      </div>
-                    </div>
-                    <ChevronRight className="mt-1 h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
-                  </div>
-                  {pct > 0 && (
-                    <div className="mt-2.5 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--surface-alt)' }}>
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{ width: `${pct}%`, backgroundColor: 'var(--primary)' }}
-                        />
-                      </div>
-                      <span className="shrink-0 text-[10px] font-medium" style={{ color: 'var(--primary)' }}>
-                        已读至 {prog?.lastArticleNum} ({pct}%)
+            {filteredLaws.map((law) => (
+              <button
+                key={law.id}
+                type="button"
+                onClick={() => onOpenLaw(law.id)}
+                className="card block w-full rounded-2xl p-3.5 text-left transition-all active:scale-[0.985]"
+              >
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-[15px] font-bold leading-snug" style={{ color: 'var(--text)' }}>
+                        {law.shortTitle}
+                      </h3>
+                      <span
+                        className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor: law.weight >= 4 ? 'var(--gold-bg)' : 'var(--badge-weight-bg)',
+                          color: law.weight >= 4 ? 'var(--gold)' : 'var(--badge-weight-text)',
+                        }}
+                      >
+                        权重 {law.weight}
                       </span>
+                      {law.isNew2026 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+                          style={{ backgroundColor: 'var(--badge-new-bg)', color: 'var(--badge-new-text)' }}
+                        >
+                          2026新修
+                        </span>
+                      )}
                     </div>
-                  )}
-                </button>
-              );
-            })}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      <span>{law.articleCount} 条</span>
+                      <span>{(law.charCount / 1000).toFixed(1)}k 字</span>
+                      <span>题库 {law.questionCount}</span>
+                      {law.revisionDate && <span>{law.revisionDate}</span>}
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                </div>
+              </button>
+            ))}
 
             {/* Custom Imported Docs (for 45th syllabus item) */}
             {activeCat === 'all' && !only2026 && (
