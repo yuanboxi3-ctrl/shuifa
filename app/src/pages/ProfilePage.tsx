@@ -1,12 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
+  CheckCircle2,
   ChevronRight,
   DatabaseBackup,
   Download,
   EyeOff,
   FileSpreadsheet,
   NotebookPen,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -27,6 +29,14 @@ import {
   parseQuestionFile,
 } from '../services/importExport';
 import { LLM_PRESETS, testLlmConnection } from '../services/llmService';
+import {
+  getOfflineCacheStatus,
+  isIosDevice,
+  isStandalonePwa,
+  isWebPwaEnvironment,
+  precacheAllOfflineAssets,
+  type OfflineCacheStatus,
+} from '../services/pwa';
 
 interface Props {
   settings: AppSettings;
@@ -58,9 +68,36 @@ export const ProfilePage: React.FC<Props> = ({
   const [llmDraft, setLlmDraft] = useState<LlmConfig>(settings.llmConfig);
   const [testingLlm, setTestingLlm] = useState(false);
   const [showLlmPanel, setShowLlmPanel] = useState(false);
+  const [cacheStatus, setCacheStatus] = useState<OfflineCacheStatus | null>(null);
+  const [cachingAll, setCachingAll] = useState(false);
+  const [cacheProgressText, setCacheProgressText] = useState<string>('');
   const qFileRef = useRef<HTMLInputElement>(null);
   const docFileRef = useRef<HTMLInputElement>(null);
   const backupFileRef = useRef<HTMLInputElement>(null);
+
+  const showPwaCard = isWebPwaEnvironment();
+
+  useEffect(() => {
+    if (!showPwaCard) return;
+    getOfflineCacheStatus().then(setCacheStatus).catch(() => {});
+  }, [showPwaCard]);
+
+  const handlePrecacheAll = async () => {
+    setCachingAll(true);
+    setCacheProgressText('准备中…');
+    try {
+      const res = await precacheAllOfflineAssets((done, total) => {
+        setCacheProgressText(`已缓存 ${done} / ${total}`);
+      });
+      setCacheStatus({ supported: true, cachedCount: res.cached, totalExpected: res.total });
+      onToast('全部 44 部法规与题库已离线缓存，断网可用！');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : '离线缓存失败');
+    } finally {
+      setCachingAll(false);
+      setCacheProgressText('');
+    }
+  };
 
   const handleImportQuestions = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -163,7 +200,7 @@ export const ProfilePage: React.FC<Props> = ({
             <p className="mt-0.5 text-[11px] text-white/80">100% 本地离线存储 · 数据掌握在自己手机</p>
           </div>
           <span className="rounded-full border border-white/20 bg-white/12 px-2.5 py-0.5 text-[10.5px] font-bold">
-            v2.0.1
+            v2.1.0
           </span>
         </div>
 
@@ -494,8 +531,54 @@ export const ProfilePage: React.FC<Props> = ({
           <input ref={backupFileRef} type="file" accept=".json" className="hidden" onChange={handleRestoreBackup} />
         </section>
 
+        {/* iOS / Web PWA Offline Cache & Install Card */}
+        {showPwaCard && (
+          <section className="card rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Smartphone className="h-4 w-4" style={{ color: 'var(--primary)' }} />
+                <h2 className="text-sm font-bold" style={{ color: 'var(--text)' }}>
+                  离线缓存与桌面安装
+                </h2>
+              </div>
+              {cacheStatus && cacheStatus.totalExpected > 0 && cacheStatus.cachedCount >= cacheStatus.totalExpected ? (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                  style={{ backgroundColor: 'var(--success-bg)', color: 'var(--success)' }}
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  离线就绪
+                </span>
+              ) : null}
+            </div>
+            <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              {cacheStatus && cacheStatus.totalExpected > 0
+                ? `已离线缓存 ${cacheStatus.cachedCount} / ${cacheStatus.totalExpected} 个文件（含 44 部法规与全部题库）。`
+                : '点击下方按钮可将全部 44 部法规与题库缓存到本机，地铁/飞行模式均可使用。'}
+            </p>
+            {isIosDevice() && !isStandalonePwa() && (
+              <p
+                className="rounded-xl px-3 py-2 text-[11px] leading-relaxed"
+                style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}
+              >
+                iPhone 安装提示：在 Safari 点底部「分享」图标 →「添加到主屏幕」，即可像原生 App 一样全屏离线使用。
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={cachingAll}
+              onClick={handlePrecacheAll}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold disabled:opacity-60"
+              style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-text)' }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {cachingAll ? cacheProgressText || '缓存中…' : '一键缓存全部离线法库'}
+            </button>
+          </section>
+        )}
+
         <p className="pt-2 pb-4 text-center text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          水法通 v2.0.1 · 专为水利普法大赛依法行政赛道打造
+          水法通 v2.1.0 · 专为水利普法大赛依法行政赛道打造
         </p>
       </div>
     </div>

@@ -16,6 +16,7 @@ import type {
 } from './types';
 import { DEFAULT_SETTINGS, db, getSettings, saveSettings } from './db/database';
 import { loadBuiltinQuestions, loadFlashcards, loadManifest } from './services/dataLoader';
+import { registerPwaServiceWorker } from './services/pwa';
 import { BottomNav, type RootTab } from './components/BottomNav';
 import { Toast } from './components/Toast';
 import { LawsPage } from './pages/LawsPage';
@@ -120,6 +121,13 @@ export function App() {
     refreshLocalData().catch(() => {});
   }, [refreshLocalData]);
 
+  // Register offline PWA Service Worker on web/iOS (no-op on native Android APK)
+  useEffect(() => {
+    registerPwaServiceWorker(() => {
+      showToast('发现新版本，关闭并重新打开水法通即可生效');
+    });
+  }, [showToast]);
+
   // Apply theme, font size, line height to <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -168,6 +176,13 @@ export function App() {
     setStack((cur) => cur.slice(0, -1));
     refreshLocalData().catch(() => {});
   }, [refreshLocalData]);
+
+  // Register offline PWA Service Worker on web/iOS (no-op on native Android APK)
+  useEffect(() => {
+    registerPwaServiceWorker(() => {
+      showToast('发现新版本，关闭并重新打开水法通即可生效');
+    });
+  }, [showToast]);
 
   const openLaw = useCallback((lawId: string, articleId?: string) => {
     setStack((cur) => [...cur, { kind: 'law-reader', lawId, articleId }]);

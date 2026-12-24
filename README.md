@@ -59,6 +59,14 @@ npm.cmd run dev                         # 启动本地预览（浏览器手机�
 
 > **关于覆盖升级不丢进度**：未配置签名 Secret 时，GitHub Actions 默认生成可安装的 Debug APK；如需后续版本直接覆盖升级而不卸载，可在仓库 **Settings → Secrets and variables → Actions** 中配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个 Secret，工作流会自动切换到 Release 固定签名构建。另外随时可在 App 的 **“我的 → 导出备份 JSON”** 中备份全部学习进度。
 
+## iPhone（iOS）安装使用指南（GitHub Pages + 离线 PWA）
+
+1. 在 GitHub 仓库打开 **Settings → Pages → Build and deployment → Source**，选择 **`GitHub Actions`**（仅需设置一次）。
+2. 等待 **Actions → `Deploy iOS PWA to GitHub Pages`** 变绿后，用 iPhone **Safari** 打开：
+   `https://yuanboxi3-ctrl.github.io/shuifa/`
+3. 点 Safari 底部 **「分享」按钮 →「添加到主屏幕」**，桌面即生成独立 **「水法通」** 图标，全屏运行无地址栏。
+4. 首次打开后，可进入 **「我的 → 离线缓存与桌面安装 → 一键缓存全部离线法库」**，缓存完成后地铁/飞行模式均可 **100% 离线使用**。
+
 ## 外部题库导入格式（JSON / Excel / CSV）
 
 Excel 或 CSV 第一行使用以下表头即可（中英文均支持）：
